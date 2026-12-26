@@ -149,6 +149,9 @@ async function inspectStudio(packageRoot, studio) {
     await overview.click();
     await guide.getByRole("link", { name: "Diagnose", exact: true }).click();
     await page.getByRole("button", { name: "Jump to failed step" }).click();
+    // The jump moves focus to the step's evidence on the next animation frame. Wait for it: arriving late, it
+    // would take focus from the screenshot button between the focus and the key press below.
+    await page.waitForFunction(() => document.activeElement?.id === "operation-detail");
     await page.getByText("The only combobox", { exact: false }).first().waitFor();
     await page.getByLabel("Recorded accessibility tree").getByText("(empty accessible name)", { exact: true }).waitFor();
     const enlarge = page.getByRole("button", { name: /^Enlarge Screenshot .*step 4/ }).first();

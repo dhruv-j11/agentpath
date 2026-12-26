@@ -520,6 +520,8 @@ it("walks the guided demo through real runs, enlarges evidence, and moves throug
 
   // The failure screenshot opens full size in a modal dialog and Escape returns focus to its control.
   await page.getByRole("button", { name: /Jump to failed step/ }).click();
+  // The jump focuses the step's evidence on the next animation frame; arriving late, it would take focus from the button.
+  await page.waitForFunction(() => document.activeElement?.id === "operation-detail");
   const enlarge = page.locator("#operation-detail").getByRole("button", { name: /^Enlarge/ }).first();
   await enlarge.press("Enter");
   const dialog = page.getByRole("dialog");
@@ -534,11 +536,13 @@ it("walks the guided demo through real runs, enlarges evidence, and moves throug
   expect(await close.evaluate((element) => element === document.activeElement)).toBe(true);
   await checkAccessibility();
   await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
+  // A closed dialog leaves the role tree at once; Studio removes it when the close event arrives. Wait for that,
+  // or the Space below lands while Studio still holds the viewer open.
+  await page.locator("dialog").waitFor({ state: "detached" });
   await expect.poll(() => enlarge.evaluate((element) => element === document.activeElement)).toBe(true);
   await page.keyboard.press("Space");
   await close.press("Enter");
-  await dialog.waitFor({ state: "detached" });
+  await page.locator("dialog").waitFor({ state: "detached" });
   await expect.poll(() => enlarge.evaluate((element) => element === document.activeElement)).toBe(true);
 
   await openPage("Overview");

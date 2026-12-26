@@ -56,6 +56,8 @@ jobs:
           rerun: true       # run the old tests on this build; leave out to only list changes
 ```
 
+[See it on a pull request](https://github.com/dhruv-j11/agentpath-demo/pull/1): a refactor drops an item from a checkout total, the test is changed to check only that the total is shown, the Playwright check passes and this one fails.
+
 The [GitHub Action guide](docs/github-action.md) covers making it a required check, where one approval of the latest commit accepts what the gate lists, and a weakening still needs to be accepted on purpose. Other CI systems use the plain commands in [CI](docs/ci.md).
 
 ## Tell your coding agents
