@@ -128,11 +128,17 @@ async function stop(service, url, site) {
 async function inspectStudio(packageRoot, studio) {
   const { chromium } = createRequire(join(packageRoot, "package.json"))("playwright");
   const browser = await chromium.launch({ chromiumSandbox: true, timeout: 15_000, env });
+  const traceDir = process.env.AGENTPATH_SMOKE_TRACE_DIR;
+  const errors = [];
+  const requests = [];
+  let page;
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+    page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+    if (traceDir) await page.context().tracing.start({ screenshots: true, snapshots: true });
     // UI smoke only visits the synthetic, loopback Studio. The CLI runs exercise the engine proxy.
     await page.route("**/*", (request) => new URL(request.request().url()).origin === studio ? request.continue() : request.abort());
-    const errors = [];
+    page.on("requestfailed", (request) => requests.push(`${new URL(request.url()).pathname} ${request.failure()?.errorText}`));
+    page.on("response", (response) => { if (response.status() >= 400) requests.push(`${new URL(response.url()).pathname} ${response.status()}`); });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
     await page.goto(studio);
@@ -171,8 +177,38 @@ async function inspectStudio(packageRoot, studio) {
     await page.getByRole("region", { name: "Recorded differences" }).getByText("Independent assertion satisfied.", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log("Studio completed all four guided steps, decoded the screenshot, returned focus and opened both comparison deep links.");
+  } catch (error) {
+    if (page) await recordStudioFailure(page, { errors, requests }, traceDir);
+    throw error;
   } finally {
     await browser.close();
+  }
+}
+
+/** Prints what the Studio page held when a check failed, and keeps a Playwright trace when a directory is given. */
+async function recordStudioFailure(page, observed, traceDir) {
+  try {
+    const state = await page.evaluate(() => {
+      const describe = (element) => element ? [element.tagName.toLowerCase(), element.id && `#${element.id}`,
+        element.getAttribute("aria-label") && `[${element.getAttribute("aria-label")}]`].filter(Boolean).join("") : "none";
+      return {
+        hash: location.hash,
+        activeElement: describe(document.activeElement),
+        dialogs: [...document.querySelectorAll("dialog")].map((dialog) => ({
+          open: dialog.open, image: Boolean(dialog.querySelector("img")), text: dialog.innerText.slice(0, 200) })),
+        enlargeButtons: [...document.querySelectorAll("button[aria-label^='Enlarge']")].map((button) => button.getAttribute("aria-label")),
+      };
+    });
+    console.error(`Studio state at the failure: ${JSON.stringify({ ...state, ...observed })}`);
+  } catch (failure) {
+    console.error(`Studio state unavailable: ${failure.message}`);
+  }
+  if (!traceDir) return;
+  try {
+    await mkdir(traceDir, { recursive: true });
+    await page.context().tracing.stop({ path: join(traceDir, `studio-${process.platform}-node${process.versions.node.split(".")[0]}.zip`) });
+  } catch (failure) {
+    console.error(`Studio trace unavailable: ${failure.message}`);
   }
 }
 

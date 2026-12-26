@@ -115,4 +115,14 @@ jobs:
           pnpm --filter @agentpath/core exec playwright install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Verify the installed tarball from a clean consumer directory
+        env:
+          AGENTPATH_SMOKE_TRACE_DIR: ${{ runner.temp }}/studio-trace
         run: node scripts/smoke-release.mjs "${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.8.tgz"
+      - name: Keep the Studio trace of a failed smoke
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-trace-${{ matrix.os }}-node${{ matrix.node }}
+          path: ${{ runner.temp }}/studio-trace
+          if-no-files-found: ignore
+          retention-days: 7
