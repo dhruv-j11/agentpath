@@ -2,7 +2,7 @@
   "mcpServers": {
     "agentpath": {
       "command": "npx",
-      "args": ["--yes", "agentpath-full@0.1.0-alpha.7", "mcp", "--allow", "${AGENTPATH_ALLOW:-127.0.0.1:3000}"]
+      "args": ["--yes", "agentpath-full@0.1.0-alpha.8", "mcp", "--allow", "${AGENTPATH_ALLOW:-127.0.0.1:3000}"]
     }
   }
 }

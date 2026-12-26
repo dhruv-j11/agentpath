@@ -41,7 +41,7 @@ jobs:
         with:
           name: agentpath-rc
           path: |
-            ${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.7.tgz
+            ${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.8.tgz
             ${{ runner.temp }}/agentpath-release/pack-manifest.json
           if-no-files-found: error
           retention-days: 7
@@ -115,4 +115,4 @@ jobs:
           pnpm --filter @agentpath/core exec playwright install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Verify the installed tarball from a clean consumer directory
-        run: node scripts/smoke-release.mjs "${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.7.tgz"
+        run: node scripts/smoke-release.mjs "${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.8.tgz"

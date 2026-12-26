@@ -7,12 +7,12 @@
     "url": "https://github.com/dhruv-j11/agentpath",
     "source": "github"
   },
-  "version": "0.1.0-alpha.7",
+  "version": "0.1.0-alpha.8",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "agentpath-full",
-      "version": "0.1.0-alpha.7",
+      "version": "0.1.0-alpha.8",
       "transport": {
         "type": "stdio"
       },

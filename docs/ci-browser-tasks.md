@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm install --global --ignore-scripts agentpath-full@0.1.0-alpha.7
+      - run: npm install --global --ignore-scripts agentpath-full@0.1.0-alpha.8
       - run: npx --yes playwright@1.65.1 install-deps chromium && agentpath browser install
       - run: |
           npm run start &

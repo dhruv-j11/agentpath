@@ -6,7 +6,7 @@ AgentPath also runs semantic browser tasks in Chromium and records the actions, 
 
 ## Install
 
-Use Node 22.13 or later on the 22.x line, or Node 24 and later. This early release (0.1.0-alpha.7) is published on npm under the `next` tag, as two packages: `agentpath` is the merge gate alone (`audit`, `ledger`, `explain`, the Playwright reporter and fixture), and `agentpath-full` is the whole toolkit, the gate included. Up to 0.1.0-alpha.4, `agentpath` was the whole toolkit.
+Use Node 22.13 or later on the 22.x line, or Node 24 and later. This early release (0.1.0-alpha.8) is published on npm under the `next` tag, as two packages: `agentpath` is the merge gate alone (`audit`, `ledger`, `explain`, the Playwright reporter and fixture), and `agentpath-full` is the whole toolkit, the gate included. Up to 0.1.0-alpha.4, `agentpath` was the whole toolkit.
 
 To check test changes, nothing else is needed: `audit` and `ledger` read git, and `audit --rerun` uses your project's own Playwright and browsers.
 

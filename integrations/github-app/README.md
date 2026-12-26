@@ -51,7 +51,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npx playwright install --with-deps chromium
-      - run: npm install --global --ignore-scripts agentpath@0.1.0-alpha.7
+      - run: npm install --global --ignore-scripts agentpath@0.1.0-alpha.8
       - name: Gate, with the acceptances the App recorded
         env: { GH_TOKEN: "${{ github.token }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}", APP_ID: "123456" }
         run: |

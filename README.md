@@ -26,7 +26,7 @@ Weakened (6)
 
 It reads your repository through git and Playwright's own output, and never edits a test.
 
-> **Status: early alpha, `0.1.0-alpha.7`.** Use it on code and sites you are authorized to test.
+> **Status: early alpha, `0.1.0-alpha.8`.** Use it on code and sites you are authorized to test.
 
 ## What it does
 
