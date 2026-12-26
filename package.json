@@ -1,0 +1,35 @@
+{
+  "name": "agentpath",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -b && pnpm --filter @agentpath/studio build",
+    "typecheck": "tsc -b && tsc -p tsconfig.tests.json && tsc -p apps/studio/tsconfig.json",
+    "lint": "eslint .",
+    "test": "pnpm build && vitest run",
+    "demo": "tsc -b && node apps/demo-site/dist/main.js",
+    "agentpath": "node packages/cli/bin/agentpath.js",
+    "install:chromium": "pnpm --filter @agentpath/core exec playwright install chromium",
+    "install:firefox": "pnpm --filter @agentpath/core exec playwright install firefox",
+    "dev": "pnpm build && pnpm agentpath studio",
+    "pack:release": "node scripts/pack-release.mjs",
+    "pack:gate": "node scripts/pack-release.mjs --gate"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "axe-core": "4.14.1",
+    "eslint": "10.15.0",
+    "github-slugger": "2.0.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "playwright": "1.65.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.73.0",
+    "vitest": "5.1.0"
+  },
+  "version": "0.1.0-alpha.7",
+  "license": "FSL-1.1-ALv2"
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "mode": "autonomous",
+  "allowedHosts": [
+    "127.0.0.1:4173"
+  ],
+  "browser": {
+    "timeoutMs": 1500,
+    "runTimeoutMs": 120000
+  },
+  "agent": {
+    "provider": "ollama",
+    "endpoint": "http://127.0.0.1:11434",
+    "model": "replace-with-installed-model"
+  },
+  "artifacts": {
+    "screenshots": "failure",
+    "accessibility": "steps",
+    "trace": false
+  },
+  "id": "agent-workshop",
+  "name": "Autonomous workshop",
+  "baseUrl": "http://127.0.0.1:4173/recovery",
+  "goal": "Reserve one workshop seat and confirm the reservation.",
+  "assertions": [
+    {
+      "assert": "text",
+      "target": {
+        "by": "role",
+        "role": "status",
+        "name": "Reservation"
+      },
+      "contains": "Reserved successfully."
+    }
+  ]
+}

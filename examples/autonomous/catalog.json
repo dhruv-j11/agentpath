@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "mode": "autonomous",
+  "allowedHosts": [
+    "127.0.0.1:4173"
+  ],
+  "browser": {
+    "timeoutMs": 1500,
+    "runTimeoutMs": 120000
+  },
+  "agent": {
+    "provider": "ollama",
+    "endpoint": "http://127.0.0.1:11434",
+    "model": "replace-with-installed-model"
+  },
+  "artifacts": {
+    "screenshots": "failure",
+    "accessibility": "steps",
+    "trace": false
+  },
+  "id": "agent-catalog",
+  "name": "Autonomous catalog",
+  "baseUrl": "http://127.0.0.1:4173/fixed",
+  "goal": "Open the product catalog and confirm that Trail Mug is listed.",
+  "assertions": [
+    {
+      "assert": "visible",
+      "target": {
+        "by": "role",
+        "role": "link",
+        "name": "Trail Mug"
+      }
+    }
+  ]
+}

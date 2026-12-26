@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux full suite (Node 26)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium and its system dependencies
+        run: pnpm --filter @agentpath/core exec playwright install --with-deps chromium
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, which Chromium's sandbox needs.
+      # This changes the disposable runner, not AgentPath: the product keeps chromiumSandbox enabled.
+      - name: Allow the Chromium sandbox on the runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Pack and inspect the release candidate
+        run: pnpm pack:release "$RUNNER_TEMP/agentpath-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agentpath-rc
+          path: |
+            ${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.7.tgz
+            ${{ runner.temp }}/agentpath-release/pack-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+
+  node-floor:
+    name: Linux engines floor (Node 22) index and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec vitest run tests/unit tests/integration/run-index.test.ts
+
+  windows-smoke:
+    name: Windows smoke (build, unit, run index)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm build
+      # Browser, process-group, signal, and symlink tests are POSIX-specific and are not run here.
+      - run: pnpm exec vitest run tests/unit tests/integration/run-index.test.ts
+
+
+  packed-release:
+    name: Packed browser smoke (${{ matrix.os }}, Node ${{ matrix.node }})
+    needs: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            node: 26
+          - os: ubuntu-24.04
+            node: "22.13"
+          - os: windows-latest
+            node: 26
+          - os: macos-15
+            node: 26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: agentpath-rc
+          path: ${{ runner.temp }}/agentpath-release
+      - uses: pnpm/action-setup@v4
+        if: runner.os == 'Linux'
+      - name: Provision disposable Linux browser host
+        if: runner.os == 'Linux'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @agentpath/core exec playwright install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Verify the installed tarball from a clean consumer directory
+        run: node scripts/smoke-release.mjs "${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.7.tgz"

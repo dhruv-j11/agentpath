@@ -1,0 +1,15 @@
+{
+  "name": "@agentpath/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./gate": "./dist/gate.js",
+    "./explain": "./dist/explain.js"
+  },
+  "dependencies": {
+    "@agentpath/contracts": "workspace:*",
+    "playwright": "1.65.1"
+  }
+}

@@ -1,0 +1,176 @@
+name: AgentPath test-change gate
+description: Fails a pull request whose Playwright test changes hide a real failure, and lists every test change and turned-off test.
+author: Dhruv Joshi
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  version:
+    description: The agentpath npm version to run. Pin it; the action is tested with this default.
+    default: 0.1.0-alpha.7
+  paths:
+    description: Your Playwright test directories, separated by spaces (for example "e2e"). Empty reads every test file.
+    default: ""
+  base:
+    description: The base to compare with. Empty means origin/<the pull request's base branch>.
+    default: ""
+  ledger:
+    description: Also list turned-off tests with agentpath ledger (reads git only).
+    default: "true"
+  rerun:
+    description: Run the old versions of changed tests on this build. This runs the pull request's code, as your test job already does.
+    default: "false"
+  install:
+    description: Command that installs the project and its browsers before a rerun.
+    default: npm ci && npx playwright install --with-deps chromium
+  fail-on-change-needed:
+    description: With rerun, fail the job when a test change hides a failure on this build.
+    default: "true"
+  strict:
+    description: With rerun, fail on every change listed as "Needs review" or "Not checked" until a reviewer accepts it.
+    default: "false"
+  approvals:
+    description: >-
+      With strict, an approval of the pull request's latest commit by someone with write access (not its
+      author, not a bot) accepts what the gate lists. Weakening changes still need their own
+      "agentpath accept <name>" line in the approval. Needs permissions pull-requests read.
+    default: "false"
+  accept:
+    description: Extra acceptances, one "<file>:<title>@<digest>" or "<path>@<digest>" per line, copied from the gate's output.
+    default: ""
+  credit:
+    description: Add one "Checked by AgentPath" line to the job summary. Set to false to leave it out.
+    default: "true"
+  working-directory:
+    description: The directory of the repository checkout.
+    default: .
+  node-version:
+    description: Node.js version to set up. Empty keeps the runner's Node (22.13 or later is needed).
+    default: "22"
+  github-token:
+    description: Token used to read reviews when approvals is true.
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: "The gate's exit code: 0 passed, 1 failed, 2 usage or runtime error, 3 not decided."
+    value: ${{ steps.gate.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.node-version != ''
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install AgentPath
+      shell: bash
+      env:
+        AGENTPATH_VERSION: ${{ inputs.version }}
+      run: |
+        case "$AGENTPATH_VERSION" in
+          *[!A-Za-z0-9.+-]*|"") echo "::error::version must be an npm version such as 0.1.0-alpha.7"; exit 2 ;;
+        esac
+        npm install --global --ignore-scripts --no-audit --no-fund "agentpath@$AGENTPATH_VERSION"
+        agentpath --version
+
+    - name: Check the history
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+          echo "::error::The checkout is shallow. Use actions/checkout with fetch-depth: 0, so audit can find the merge base and ledger can read the history."
+          exit 2
+        fi
+
+    - name: Turned-off tests (agentpath ledger)
+      if: inputs.ledger == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PATHS: ${{ inputs.paths }}
+      run: |
+        read -ra paths <<< "$PATHS"
+        agentpath ledger --summary "$GITHUB_STEP_SUMMARY" ${paths[@]+"${paths[@]}"}
+
+    - name: Install the project for the rerun
+      if: inputs.rerun == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INSTALL: ${{ inputs.install }}
+      run: bash -euo pipefail -c "$INSTALL"
+
+    - name: Test changes (agentpath audit)
+      id: gate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        BASE: ${{ inputs.base }}
+        BASE_REF: ${{ github.event.pull_request.base.ref || github.base_ref }}
+        PATHS: ${{ inputs.paths }}
+        RERUN: ${{ inputs.rerun }}
+        FAIL_ON_CHANGE: ${{ inputs.fail-on-change-needed }}
+        STRICT: ${{ inputs.strict }}
+        APPROVALS: ${{ inputs.approvals }}
+        ACCEPT: ${{ inputs.accept }}
+        CREDIT: ${{ inputs.credit }}
+        PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+      run: |
+        # GitHub runs composite steps with bash -e; the gate's exit code is reported after the summary line instead.
+        set +e -uo pipefail
+        base="${BASE:-origin/$BASE_REF}"
+        if [ "$base" = "origin/" ]; then
+          echo "::error::No base branch: run on pull_request, or give the base input."
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
+        args=(audit --base "$base" --summary "$GITHUB_STEP_SUMMARY")
+        [ "$RERUN" = true ] && args+=(--rerun)
+        [ "$RERUN" = true ] && [ "$FAIL_ON_CHANGE" = true ] && args+=(--fail-on-change-needed)
+        if [ "$RERUN" != true ] && { [ "$STRICT" = true ] || [ "$APPROVALS" = true ] || [ -n "$ACCEPT" ]; }; then
+          echo "::warning::strict, approvals and accept apply to the gate, which needs rerun: true. They were ignored."
+          STRICT=false APPROVALS=false ACCEPT=""
+        fi
+        [ "$STRICT" = true ] && args+=(--strict)
+        while IFS= read -r name; do
+          name="${name%$'\r'}"
+          [ -n "$name" ] && args+=(--accept "$name")
+        done <<< "$ACCEPT"
+
+        if [ "$APPROVALS" = true ] && [ "$STRICT" != true ]; then
+          echo "::warning::approvals needs strict: true. It was ignored."
+        elif [ "$APPROVALS" = true ] && [ -n "$PR" ]; then
+          # Each reviewer's latest decision; only an approval of the commit under test counts.
+          while IFS=$'\t' read -r login state commit id; do
+            [ "$state" = APPROVED ] && [ "$commit" = "$HEAD_SHA" ] && [ "$login" != "$AUTHOR" ] || continue
+            case "$login" in *"[bot]") continue ;; esac
+            case "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq .permission)" in
+              admin|maintain|write) ;;
+              *) continue ;;
+            esac
+            args+=(--accept-listed)
+            # A change the gate shows hides a failure needs its own line in the approval: agentpath accept <name>.
+            while IFS= read -r name; do
+              [ -n "$name" ] && args+=(--accept "$name")
+            done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews/$id" --jq .body | tr -d '\r' | sed -n 's/^agentpath accept //p')
+            echo "Approval by $login accepts what the gate lists."
+            break
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+            --jq '.[] | select(.state != "COMMENTED" and .state != "PENDING") | [.user.login, .state, .commit_id, .id] | @tsv' \
+            | awk -F'\t' '{ last[$1] = $0 } END { for (login in last) print last[login] }')
+        fi
+
+        read -ra paths <<< "$PATHS"
+        agentpath "${args[@]}" ${paths[@]+"${paths[@]}"}
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$CREDIT" = true ]; then
+          printf '\n<sub>Checked by [AgentPath](https://github.com/dhruv-j11/agentpath), the test-change gate for Playwright.</sub>\n' >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$code"

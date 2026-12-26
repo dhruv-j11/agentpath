@@ -1,0 +1,16 @@
+{
+  "name": "@agentpath/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "agentpath": "./bin/agentpath.js"
+  },
+  "dependencies": {
+    "@agentpath/contracts": "workspace:*",
+    "@agentpath/core": "workspace:*",
+    "@agentpath/server": "workspace:*",
+    "@agentpath/demo-site": "workspace:*",
+    "playwright": "1.65.1"
+  }
+}

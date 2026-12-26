@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-assertion-failure",
+  "name": "Add two Trail Mugs to cart (assertion-failure)",
+  "baseUrl": "http://127.0.0.1:4173",
+  "goal": "Add two Trail Mugs to the shopping cart and verify the cart quantity.",
+  "mode": "deterministic",
+  "browser": {
+    "viewport": {
+      "width": 1100,
+      "height": 720
+    },
+    "timeoutMs": 1500
+  },
+  "allowedHosts": [
+    "127.0.0.1:4173"
+  ],
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/fixed"
+    },
+    {
+      "action": "click",
+      "target": {
+        "by": "role",
+        "role": "link",
+        "name": "Trail Mug"
+      }
+    },
+    {
+      "action": "wait",
+      "target": {
+        "by": "role",
+        "role": "heading",
+        "name": "Trail Mug"
+      },
+      "state": "visible"
+    },
+    {
+      "action": "select",
+      "target": {
+        "by": "role",
+        "role": "combobox",
+        "name": "Quantity"
+      },
+      "option": {
+        "by": "label",
+        "label": "2"
+      }
+    },
+    {
+      "action": "click",
+      "target": {
+        "by": "role",
+        "role": "button",
+        "name": "Add to cart"
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "assert": "url",
+      "pattern": "http://127.0.0.1:*/fixed/products/trail-mug"
+    },
+    {
+      "assert": "visible",
+      "target": {
+        "by": "role",
+        "role": "heading",
+        "name": "Trail Mug"
+      }
+    },
+    {
+      "assert": "count",
+      "target": {
+        "by": "role",
+        "role": "button",
+        "name": "Add to cart"
+      },
+      "count": 1
+    },
+    {
+      "assert": "text",
+      "target": {
+        "by": "role",
+        "role": "region",
+        "name": "Cart"
+      },
+      "contains": "Trail Mug × 3"
+    }
+  ],
+  "artifacts": {
+    "screenshots": "failure",
+    "accessibility": "failure",
+    "trace": false
+  }
+}

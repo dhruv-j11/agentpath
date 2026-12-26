@@ -1,0 +1,15 @@
+{
+  "name": "agentpath",
+  "owner": { "name": "Dhruv Joshi" },
+  "metadata": { "description": "AgentPath: check what made CI green when an agent changes Playwright tests." },
+  "plugins": [
+    {
+      "name": "agentpath",
+      "source": "./integrations/claude-code",
+      "description": "Keeps Claude from making a failing Playwright test pass by weakening it, explains failures (the test or the site), and adds the AgentPath MCP server.",
+      "version": "0.1.0-alpha.7",
+      "category": "testing",
+      "keywords": ["playwright", "e2e", "testing", "ci", "code-review"]
+    }
+  ]
+}

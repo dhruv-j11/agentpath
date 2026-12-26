@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - apps/*
+
+overrides:
+  # eslint pulls in cross-spawn 7.0.x, which has two Windows injection advisories (GHSA-m6qr-m48x-3xhh). Dev only.
+  cross-spawn: ">=7.1.0 <8"

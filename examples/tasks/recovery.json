@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "workshop-reservation",
+  "name": "Reserve a workshop seat",
+  "goal": "Reserve one seat and independently verify the reservation.",
+  "mode": "deterministic",
+  "baseUrl": "http://127.0.0.1:4173",
+  "allowedHosts": ["127.0.0.1:4173"],
+  "browser": { "timeoutMs": 1000 },
+  "steps": [
+    { "action": "navigate", "url": "/recovery" },
+    { "action": "click", "target": { "by": "role", "role": "button", "name": "Reserve seat" } }
+  ],
+  "assertions": [
+    { "assert": "text", "target": { "by": "role", "role": "status", "name": "Reservation" }, "contains": "Reserved successfully." },
+    { "assert": "count", "target": { "by": "role", "role": "button", "name": "Reserve seat" }, "count": 1 }
+  ],
+  "artifacts": { "screenshots": "steps", "accessibility": "steps", "trace": false }
+}

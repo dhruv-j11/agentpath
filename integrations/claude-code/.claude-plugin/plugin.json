@@ -1,0 +1,10 @@
+{
+  "name": "agentpath",
+  "description": "Keeps Claude from making a failing Playwright test pass by weakening it, explains failures (the test or the site), and adds the AgentPath MCP server.",
+  "version": "0.1.0-alpha.7",
+  "author": { "name": "Dhruv Joshi" },
+  "homepage": "https://github.com/dhruv-j11/agentpath",
+  "repository": "https://github.com/dhruv-j11/agentpath",
+  "license": "FSL-1.1-ALv2",
+  "keywords": ["playwright", "e2e", "testing", "ci", "code-review"]
+}
