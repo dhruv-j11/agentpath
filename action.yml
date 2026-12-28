@@ -1,5 +1,5 @@
 name: AgentPath test-change gate
-description: Fails a pull request whose Playwright test changes hide a real failure, and lists every test change and turned-off test.
+description: Fails a pull request whose Playwright tests pass only because they were weakened. Lists test changes and skips.
 author: Dhruv Joshi
 branding:
   icon: shield

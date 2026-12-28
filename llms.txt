@@ -1,17 +1,21 @@
 # AgentPath
 
-> AgentPath checks the changes coding agents make to Playwright tests before they merge. `agentpath audit` names each test change that can let a failing test pass (a skip, a removed or loosened assertion, a retargeted locator, a network stub, retries), and with `--rerun` runs the old test on the new build to show whether the change hid a real failure. `agentpath explain` reads Playwright's own output and says whether a failure points to the test or the site. `agentpath ledger` lists tests left turned off. It reads git and Playwright's files and never edits a test.
+> AgentPath checks the changes coding agents make to Playwright tests before they merge. `agentpath audit` names each test change that can let a failing test pass (a skip, a removed or loosened assertion, a retargeted locator, a network stub, retries), and with `--rerun` runs the old test on the new build to show whether the change was needed to pass and may hide a failure. `agentpath explain` reads Playwright's own output and says whether a failure points to the test or the site. `agentpath ledger` lists tests left turned off. It reads git and Playwright's files and never edits a test.
 
 Install: `npm install -D agentpath` (the merge gate) or `agentpath-full` (adds browser tasks, Studio and an MCP server). Node 22.13+ or 24+.
 
 Quick commands:
 - `npx agentpath audit --base origin/main --fail-on-weakening e2e`: exit 1 when a changed test was weakened, 3 when something was not read.
+- `npx agentpath audit --base origin/main --rerun --fail-on-change-needed e2e`: runs the project's own Playwright; exit 1 when a weakened test's old version fails on this build.
 - `npx agentpath explain test-results`: why each Playwright failure happened, the test or the site.
 - `npx agentpath ledger e2e`: tests turned off, since when, by which commit.
+- `npx skills add dhruv-j11/agentpath`: installs the agent skill with these rules (Claude Code, Codex, Cursor and others).
 - `agentpath mcp --allow 127.0.0.1:3000` (agentpath-full): MCP server; the operator fixes the allowed hosts.
 
 ## Docs
 
+- [Demo pull request](https://github.com/dhruv-j11/agentpath-demo/pull/1): Playwright passes and AgentPath fails, with steps to run both
+- [Agent skill](https://github.com/dhruv-j11/agentpath/blob/main/integrations/agent-plugin/skills/playwright-test-changes/SKILL.md): what an agent should do when a Playwright test fails or changes
 - [For coding agents](https://github.com/dhruv-j11/agentpath/blob/main/docs/for-agents.md): the rule, commands and exit codes in one page
 - [The merge gate](https://github.com/dhruv-j11/agentpath/blob/main/docs/gate.md): what the check catches and what it cannot
 - [Audit](https://github.com/dhruv-j11/agentpath/blob/main/docs/audit.md): every change kind and what fails the gate

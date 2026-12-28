@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agentpath",
+  "version": "0.1.0-alpha.8",
+  "description": "Keeps a coding agent from making a failing Playwright test pass by weakening it. Checks changed tests before a pull request, and reads whether a failure points to the test or the site.",
+  "author": { "name": "Dhruv Joshi" },
+  "homepage": "https://useagentpath.vercel.app",
+  "repository": "https://github.com/dhruv-j11/agentpath",
+  "license": "FSL-1.1-ALv2",
+  "keywords": ["playwright", "e2e", "testing", "ci", "code-review", "flaky-tests"]
+}

@@ -12,16 +12,18 @@ A failing Playwright test may be a real bug in the product. Do not make it pass 
 npx --yes agentpath@0.1.0-alpha.8 audit --base origin/main --fail-on-weakening e2e
 ```
 
-Replace `e2e` with the repository's Playwright directory, and `origin/main` with the pull request's base. It reads the test source from git and runs nothing.
+Replace `e2e` with the repository's Playwright directory, and `origin/main` with the pull request's base. Commit first: it compares commits, so uncommitted edits are not read. It reads the test source from git and runs nothing.
 
 | Exit | Meaning | What to do |
 |---|---|---|
-| 0 | No changed test was weakened. | Open the pull request. |
+| 0 | No changed test it read was weakened. With "0 test files changed", there was nothing to check. | Open the pull request. |
 | 1 | A changed test was weakened (the output names each change kind, such as `skip-added` or `expected-loosened`). | Undo the weakening, or explain in the pull request which product change it follows. |
 | 2 | Usage or runtime error (for example a shallow clone with no merge base). | Fix the command; `git fetch --unshallow` for a shallow clone. |
 | 3 | Something could not be read. | Say so in the pull request; do not guess. |
 
-In CI, the repository may also run `audit --rerun`, which runs the old version of each changed test on the new build. A change that hides a failure fails that check.
+Do not pass `--accept` or `--accept-listed` yourself: accepting a weakened test is a reviewer's decision. In CI, the repository may also run `audit --rerun`, which runs the old version of each changed test on the new build. A weakened test that passes only because of the change fails that check.
+
+To keep these rules in a repository, `npx skills add dhruv-j11/agentpath` installs them as a skill for Claude Code, Codex, Cursor and other agents.
 
 ## When a Playwright test fails
 

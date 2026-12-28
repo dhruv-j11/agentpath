@@ -7,7 +7,14 @@ About fifteen minutes, in a repository with Playwright tests. The first two step
 Install it from npm (Node.js 22.13+ or 24+):
 
 ```sh
-npm install --global agentpath@next
+npm install --global agentpath
+```
+
+To see the output first, read the demo pull request. This runs nothing from it:
+
+```sh
+git clone https://github.com/dhruv-j11/agentpath-demo.git && cd agentpath-demo
+agentpath audit --base origin/main --head origin/refactor-total e2e
 ```
 
 ## 2. Read your history (runs nothing)
@@ -20,7 +27,7 @@ agentpath ledger
 
 You get every Playwright test turned off by `skip`, `fixme` or `fail`, listed oldest first. For each, it shows the commit that turned it off, and whether that commit said "flaky" or came from a bot or agent. Below that are the tests turned off and back on in the last year ([ledger](ledger.md)).
 
-Then look at the test changes on a branch, or in one merged pull request:
+Then look at the test changes on a branch, or in one merged pull request. On `main` itself there is nothing to compare, so `audit` lists 0 tests:
 
 ```sh
 agentpath audit --base origin/main e2e                  # your branch against main; e2e is your Playwright directory (give each suite's)

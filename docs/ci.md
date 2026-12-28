@@ -6,7 +6,7 @@ This guide checks test changes on pull requests with the merge gate, the package
 
 On GitHub, the [GitHub Action](github-action.md) runs these steps in one `uses:` line. The plain steps below work on any CI and explain each option.
 
-`agentpath audit` and `agentpath ledger` need no site and no browser. They read git, so they fit any pull request job. `audit --rerun` also runs the old versions of changed tests in your existing Playwright setup. This is an untested example: no AgentPath release has run it on GitHub yet. It assumes your Playwright tests already run with `npx playwright test` after `npm ci`.
+`agentpath audit` and `agentpath ledger` need no site and no browser. They read git, so they fit any pull request job. `audit --rerun` also runs the old versions of changed tests in your existing Playwright setup. The action has run on GitHub in the [demo pull request](https://github.com/dhruv-j11/agentpath-demo/pull/1); these plain steps have not. It assumes your Playwright tests already run with `npx playwright test` after `npm ci`.
 
 ```yaml
 name: test-changes

@@ -5,11 +5,11 @@
   "plugins": [
     {
       "name": "agentpath",
-      "source": "./integrations/claude-code",
-      "description": "Keeps Claude from making a failing Playwright test pass by weakening it, explains failures (the test or the site), and adds the AgentPath MCP server.",
+      "source": "./integrations/agent-plugin",
+      "description": "Keeps a coding agent from making a failing Playwright test pass by weakening it. Checks changed tests before a pull request, and reads whether a failure points to the test or the site.",
       "version": "0.1.0-alpha.8",
       "category": "testing",
-      "keywords": ["playwright", "e2e", "testing", "ci", "code-review"]
+      "keywords": ["playwright", "e2e", "testing", "ci", "code-review", "flaky-tests"]
     }
   ]
 }
