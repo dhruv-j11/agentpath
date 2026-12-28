@@ -24,4 +24,4 @@ You need Node.js 22.13 or later on the 22.x line, or 24 or later, and a git repo
 
 AgentPath is an early alpha. A list of test changes does not show that a change hid a bug, and a clean result covers only the tests it read. The skill is guidance that an agent can ignore, so use the [pull request check](https://github.com/dhruv-j11/agentpath/blob/main/docs/github-action.md) when you need enforcement.
 
-[Source and documentation](https://github.com/dhruv-j11/agentpath) · [Report a problem](https://github.com/dhruv-j11/agentpath/issues) · Licence: FSL-1.1-ALv2
+[Source and documentation](https://github.com/dhruv-j11/agentpath) · [Report a problem](https://github.com/dhruv-j11/agentpath/issues) · [Privacy](https://github.com/dhruv-j11/agentpath/blob/main/PRIVACY.md) · Licence: FSL-1.1-ALv2
