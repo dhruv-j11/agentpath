@@ -84,6 +84,31 @@ it("lists a weakened test, the files it did not examine, and exits 1 only with -
   expect((await audit(repo, "--base", first, "--head", weakened, "--fail-on-weakening")).code).toBe(1);
 });
 
+it("says what to run next when nothing was compared, or a weakening was listed but not rerun", async () => {
+  const same = await audit(repo, "--base", weakened, "--head", weakened, "--fail-on-weakening");
+  expect(same.code).toBe(0);
+  expect(same.stdout).toContain("there was nothing to compare");
+  expect(same.stdout).toContain("--base <merge-commit>^1 --head <merge-commit>");
+  expect((await audit(repo, "--base", weakened, "--head", renamed)).stdout).not.toContain("nothing to compare");
+  expect((await audit(repo, "--base", first, "--head", weakened)).stdout).toContain("Next: add --rerun");
+});
+
+it("says that uncommitted test edits under the paths given are not compared, without changing the exit code", async () => {
+  const path = join(repo, "e2e/draft.spec.ts");
+  await writeFile(path, kept);
+  try {
+    const draft = await exec(process.execPath, [cli, "audit", "--base", "HEAD", "--json"], { cwd: repo });
+    expect(draft.stderr).toContain("Note: uncommitted edits in 1 test file (e2e/draft.spec.ts) are not in this comparison");
+    const elsewhere = await exec(process.execPath, [cli, "audit", "--base", "HEAD", "e2e/kept.spec.ts"], { cwd: repo });
+    expect(elsewhere.stderr).toBe("");
+    expect(() => JSON.parse(draft.stdout) as unknown).not.toThrow();
+    const pinned = await exec(process.execPath, [cli, "audit", "--base", "HEAD", "--head", "HEAD"], { cwd: repo });
+    expect(pinned.stderr).toBe("");
+  } finally {
+    await rm(path, { force: true });
+  }
+});
+
 it("prints one schema-valid JSON object labelled as untrusted", async () => {
   const { code, stdout } = await audit(repo, "--base", first, "--head", weakened, "--json");
   expect(code).toBe(0);
@@ -224,6 +249,18 @@ it("lists another runner's test files without gating them, and judges that from 
     expect(report.otherRunner).toEqual(["src/math.test.ts"]);
     expect(report.files).toEqual([]);
     expect(report.totals.otherRunner).toBe(1);
+    // With --unit the operator asks for Vitest and Jest tests to be read: the skip is a weakening, read from source.
+    const read = await audit(repo, "--base", base, "--json", "--fail-on-weakening", "--unit");
+    expect(read.code).toBe(1);
+    const readReport = auditReportSchema.parse((JSON.parse(read.stdout) as { report: unknown }).report);
+    expect(readReport.otherRunner).toBeUndefined();
+    expect(readReport.files.map((file) => [file.path, file.runner, file.tests.flatMap((test) => test.findings.map((finding) => finding.kind))])).toEqual([["src/math.test.ts", "vitest", ["skip-added"]]]);
+    expect((await audit(repo, "--base", base, "--unit")).stdout).toContain('src/math.test.ts:2  "adds" (Vitest, read from source only)');
+    // A module mock added at the top of the file changes every test: the file is listed as not examined.
+    const mocked = await commit({ "src/math.test.ts": `import { it, expect, vi } from "vitest";\nvi.mock("./math");\nit("adds", () => { expect(1 + 1).toBe(2); });\n`, "src/__snapshots__/math.test.ts.snap": "// snapshot\n" }, "mock the module");
+    const mockedReport = auditReportSchema.parse((JSON.parse((await audit(repo, "--base", base, "--json", "--unit")).stdout) as { report: unknown }).report);
+    expect(mockedReport.notExamined).toEqual(["src/__snapshots__/math.test.ts.snap", "src/math.test.ts"]);
+    await commit({ "src/math.test.ts": unit("it.skip"), "src/__snapshots__/math.test.ts.snap": null }, `undo ${mocked.slice(0, 7)}`);
     // A path that names nothing is a usage error; a unit test outside the path given is not listed as outside it.
     expect((await audit(repo, "--base", base, "--json", "--fail-on-weakening", "no-such-dir")).code).toBe(2);
     // "." and a directory with a trailing slash name what they say.

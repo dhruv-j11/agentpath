@@ -156,6 +156,8 @@ function errorKind(error: string): PlaywrightExplanation["errorKind"] {
 }
 
 const LABELLED = new Set<string>(["textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "spinbutton", "slider"]);
+/** What getByLabel can find besides those controls: a labelled <output>, whose role is status. */
+const LABEL_TARGETS = new Set<string>([...LABELLED, "status"]);
 
 /** Whether Playwright's own matching rule would find the locator among the snapshot's targets. */
 export function matchesInSnapshot(locator: PlaywrightLocator, snapshot: string): boolean {
@@ -163,7 +165,7 @@ export function matchesInSnapshot(locator: PlaywrightLocator, snapshot: string):
   const same = (name: string) => locator.exact ? name === wanted : fold(name).includes(fold(wanted));
   // getByLabel finds labelled controls, so a heading or button that contains the label text does not count.
   return snapshotRoleEntries(snapshot).some((entry) => entry.name !== undefined
-    && (locator.by === "label" ? LABELLED.has(entry.role) : entry.role === locator.role) && same(entry.name));
+    && (locator.by === "label" ? LABEL_TARGETS.has(entry.role) : entry.role === locator.role) && same(entry.name));
 }
 
 // ---- trace.zip: only the network log is read ------------------------------------------------------------

@@ -8,7 +8,7 @@ branding:
 inputs:
   version:
     description: The agentpath npm version to run. Pin it; the action is tested with this default.
-    default: 0.1.0-alpha.8
+    default: 0.1.0-alpha.9
   paths:
     description: Your Playwright test directories, separated by spaces (for example "e2e"). Empty reads every test file.
     default: ""
@@ -71,7 +71,7 @@ runs:
         AGENTPATH_VERSION: ${{ inputs.version }}
       run: |
         case "$AGENTPATH_VERSION" in
-          *[!A-Za-z0-9.+-]*|"") echo "::error::version must be an npm version such as 0.1.0-alpha.8"; exit 2 ;;
+          *[!A-Za-z0-9.+-]*|"") echo "::error::version must be an npm version such as 0.1.0-alpha.9"; exit 2 ;;
         esac
         npm install --global --ignore-scripts --no-audit --no-fund "agentpath@$AGENTPATH_VERSION"
         agentpath --version

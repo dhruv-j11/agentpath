@@ -131,6 +131,8 @@ describe("Playwright error-context.md", () => {
     expect(matchesInSnapshot({ by: "role", role: "link", name: "Sign in now", exact: false }, snapshot)).toBe(false);
     expect(matchesInSnapshot({ by: "label", label: "Email", exact: false }, snapshot)).toBe(true);
     expect(matchesInSnapshot({ by: "label", label: "Email", exact: false }, '- heading "Email settings" [level=2]')).toBe(false);
+    // A labelled <output> is found by its label too, so a value mismatch there is not a near match.
+    expect(matchesInSnapshot({ by: "label", label: "Total", exact: false }, '- status "Order total": 12 items [ref=e3]')).toBe(true);
   });
 });
 

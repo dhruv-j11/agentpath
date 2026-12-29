@@ -14,7 +14,7 @@ The commands need Node.js 22.13+ or 24+ and a git checkout. `npx` downloads the 
 ## When a test fails
 
 1. Run the failing test with its trace kept: `npx playwright test <file> --trace retain-on-failure`.
-2. Read why it failed: `npx --yes agentpath@0.1.0-alpha.8 explain test-results`. It reads the files Playwright wrote and runs nothing.
+2. Read why it failed: `npx --yes agentpath@0.1.0-alpha.9 explain test-results`. It reads the files Playwright wrote and runs nothing.
 3. Act on the direction it prints:
    - `[points to the test]`: the page has a close match. Its suggested locator is never applied for you; use it only if the product changed on purpose.
    - `[points to the site]`, or a failed request with 5xx, 404 or 410: do not change the test. Fix the product if that is your task; otherwise report the failure with the evidence.
@@ -25,7 +25,7 @@ The commands need Node.js 22.13+ or 24+ and a git checkout. `npx` downloads the 
 Commit the changes first: this compares commits, so uncommitted edits are not read.
 
 ```sh
-npx --yes agentpath@0.1.0-alpha.8 audit --base origin/main --fail-on-weakening e2e
+npx --yes agentpath@0.1.0-alpha.9 audit --base origin/main --fail-on-weakening e2e
 ```
 
 - Exit 0: no changed test it read was weakened. "0 test files changed" means there was nothing to check, not that the tests are sound.
@@ -40,11 +40,11 @@ Never pass `--accept` or `--accept-listed` yourself. Accepting a weakened test i
 Run the same command on their branch, or on any two commits with `--base <commit> --head <commit>`. Report each weakening by file and test name, with the change it lists. The list says what changed, not whether it hid a bug. To find that out, the old tests have to run on the new build:
 
 ```sh
-npx --yes agentpath@0.1.0-alpha.8 audit --base origin/main --rerun --fail-on-change-needed e2e
+npx --yes agentpath@0.1.0-alpha.9 audit --base origin/main --rerun --fail-on-change-needed e2e
 ```
 
 This runs the branch's own code, tests and web server, so ask before running it on code you do not trust. It needs a clean checkout with dependencies and browsers installed. Exit 1 means a change was needed to pass on this build and may hide a failure; whether the product or the old test is wrong is the reviewer's call.
 
 ## Tests left turned off
 
-`npx --yes agentpath@0.1.0-alpha.8 ledger e2e` lists tests turned off by `skip`, `fixme` or `fail`, since when and by which commit. Mention long-skipped tests near your change; do not turn them back on without being asked.
+`npx --yes agentpath@0.1.0-alpha.9 ledger e2e` lists tests turned off by `skip`, `fixme` or `fail`, since when and by which commit. Mention long-skipped tests near your change; do not turn them back on without being asked.

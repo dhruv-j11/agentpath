@@ -201,6 +201,11 @@ export interface TestUnit {
   stubs: number;
   /** addInitScript calls: scripts of the test's own that run in the page before the page's own code. */
   scripts: number;
+  /**
+   * Vitest and Jest calls that replace real code with the test's own: vi.mock, jest.mock, spyOn, stubGlobal and
+   * stubEnv, and mockReturnValue, mockResolvedValue, mockImplementation and the like. Optional: absent is none.
+   */
+  mocks?: number;
   timeout: number;
   /** Names the body calls, as functions or methods (`expectTotal`, `placeOrder`): where a helper it uses is found. */
   calls: string[];
@@ -217,6 +222,8 @@ export interface TestUnit {
   retries?: number;
   /** page.evaluate and $eval calls whose script changes the page (assigns to it, removes, clicks or inserts elements). */
   edits?: number;
+  /** bodyHash without trailing commas (`f(a,)` is `f(a)`): pairs a test a formatter rewrapped, never pins an acceptance. */
+  shapeHash?: string;
 }
 export interface ReadTests {
   tests: TestUnit[];
@@ -246,7 +253,8 @@ export interface ReadTests {
   support: TestUnit[];
 }
 
-const DECLARATION_MODIFIERS = new Set(["skip", "fixme", "fail", "only", "slow"]);
+// `todo` is Vitest's and Jest's test.todo("title"): a test that does not run.
+const DECLARATION_MODIFIERS = new Set(["skip", "fixme", "fail", "only", "slow", "todo"]);
 const HOOKS = new Set(["beforeEach", "afterEach", "beforeAll", "afterAll"]);
 /** Whether a read unit is a hook: its last title part is "[beforeEach 1]" and the like. */
 export const isHook = (title: readonly string[]) => /^\[(?:beforeEach|afterEach|beforeAll|afterAll) \d+\]$/.test(title.at(-1) ?? "");
@@ -259,6 +267,20 @@ const LOCATORS = new Set(["getByRole", "getByLabel", "getByText", "getByTestId",
 const NAMED = new Set(["getByRole", "getByLabel", "getByText", "getByPlaceholder", "getByAltText", "getByTitle"]);
 const NARROWING = new Set(["first", "last", "nth"]);
 const STUBS = new Set(["route", "routeFromHAR", "routeWebSocket"]);
+/** Calls on `vi` or `jest` that replace a module, a function, a global or an environment variable. */
+const MOCK_CALLS = new Set(["mock", "doMock", "spyOn", "stubGlobal", "stubEnv", "replaceProperty"]);
+/** Methods of a mock that make it answer with the test's own value or code. */
+const MOCK_ANSWERS = new Set(["mockReturnValue", "mockReturnValueOnce", "mockResolvedValue", "mockResolvedValueOnce", "mockRejectedValue",
+  "mockRejectedValueOnce", "mockImplementation", "mockImplementationOnce", "mockReturnThis"]);
+/**
+ * Vitest and Jest names for a test or describe with a modifier: `xit` is `it.skip`, `fit` is `it.only`. Read in every
+ * test file, since no Playwright test uses them.
+ */
+const DECLARATION_ALIASES: Record<string, [string, string]> = {
+  xit: ["it", "skip"], xtest: ["test", "skip"], fit: ["it", "only"], xdescribe: ["describe", "skip"], fdescribe: ["describe", "only"],
+};
+/** Vitest's member name for Playwright's declaration modifier: `test.fails` is `test.fail`. */
+const MODIFIER_ALIASES: Record<string, string> = { fails: "fail" };
 const EVALUATE = new Set(["evaluate", "evaluateAll", "evaluateHandle", "$eval", "$$eval"]);
 /** DOM methods that change the page or act on it without Playwright's checks that a user could. */
 const PAGE_EDITS = new Set(["remove", "removeChild", "setAttribute", "removeAttribute", "toggleAttribute", "append", "appendChild", "prepend", "replaceWith", "replaceChildren", "insertBefore", "insertAdjacentHTML", "insertAdjacentText", "insertAdjacentElement", "click", "submit", "requestSubmit", "dispatchEvent", "write"]);
@@ -321,6 +343,18 @@ function conditionalTokens(tokens: readonly Token[], match: Int32Array, from: nu
   return conditional;
 }
 
+/** hashTokens, skipping a comma just before a closing bracket: the same code after a formatter adds trailing commas. */
+function shapeTokens(tokens: readonly Token[], from: number, to: number): string {
+  const hash = createHash("sha256");
+  for (let index = from; index < to; index++) {
+    const token = tokens[index]!;
+    const next = tokens[index + 1];
+    if (token.type === "punct" && token.value === "," && next?.type === "punct" && (next.value === ")" || next.value === "]" || next.value === "}")) continue;
+    hash.update(`${token.type}:${token.value}\u0000`);
+  }
+  return hash.digest("hex").slice(0, 32);
+}
+
 function hashTokens(tokens: readonly Token[], from: number, to: number): string {
   // SHA-256 over token values: pairs renamed tests, and pins an acceptance to the code a reviewer saw (changeDigest).
   const hash = createHash("sha256");
@@ -352,6 +386,7 @@ function readBody(tokens: readonly Token[], match: Int32Array, from: number, to:
   const runtime: RuntimeCall[] = [];
   let narrowing = 0;
   let stubs = 0;
+  let mocks = 0;
   let scripts = 0;
   let timeout = 0;
   let edits = 0;
@@ -435,7 +470,8 @@ function readBody(tokens: readonly Token[], match: Int32Array, from: number, to:
           }
           const optionsStart = lastComma >= 0 ? lastComma + 1 : cursor + 3;
           if (!VALUE_MATCHERS.has(name) && tokens[optionsStart]?.value === "{" && match[optionsStart] === argsClose - 1 - (tokens[argsClose - 1]?.value === "," ? 1 : 0)) argsEnd = lastComma >= 0 ? lastComma : optionsStart;
-          args = code(tokens, cursor + 3, argsEnd);
+          // A trailing comma a formatter adds is not part of the expected value.
+          args = code(tokens, cursor + 3, tokens[argsEnd - 1]?.type === "punct" && tokens[argsEnd - 1]!.value === "," && argsEnd - 1 > cursor + 3 ? argsEnd - 1 : argsEnd);
           argsStop = argsClose;
           values.push([cursor + 2, argsClose]);
           cursor = argsClose + 1;
@@ -501,6 +537,8 @@ function readBody(tokens: readonly Token[], match: Int32Array, from: number, to:
         edits++;
       } else if (STUBS.has(token.value)) {
         stubs++;
+      } else if (MOCK_ANSWERS.has(token.value) || (MOCK_CALLS.has(token.value) && (tokens[index - 2]?.value === "vi" || tokens[index - 2]?.value === "jest") && !isMember(tokens, index - 2))) {
+        mocks++;
       } else if (token.value === "addInitScript") {
         scripts++;
       } else if (token.value === "waitForTimeout" || token.value === "setTimeout") {
@@ -544,7 +582,7 @@ function readBody(tokens: readonly Token[], match: Int32Array, from: number, to:
   for (let at = from; at < to; at++) if (!explained[at - from]) residual.update(`${tokens[at]!.type}:${tokens[at]!.value}\u0000`);
   return {
     runtime, expectations: expectations.filter((_, i) => !inSkipped(expectationAt[i]!)), steps: steps.filter((_, i) => !inSkipped(stepAt[i]!)),
-    locators, names, narrowing, stubs, scripts, timeout, calls: [...calls], bodyHash: hashTokens(tokens, from, to),
+    locators, names, narrowing, stubs, ...(mocks ? { mocks } : {}), scripts, timeout, calls: [...calls], bodyHash: hashTokens(tokens, from, to), shapeHash: shapeTokens(tokens, from, to),
     residualHash: residual.digest("hex").slice(0, 32), skipped: expectations.filter((_, i) => inSkipped(expectationAt[i]!)), edits,
   };
 }
@@ -765,15 +803,63 @@ export function readTests(source: string): ReadTests {
     for (let index = from; index < to; index++) {
       const token = tokens[index]!;
       if (token.type !== "ident" || isMember(tokens, index)) continue;
-      const isTestName = token.value === "test" || token.value === "it";
-      if (!isTestName && token.value !== "describe" && !HOOKS.has(token.value)) continue;
-      const names = [token.value];
+      // jest.retryTimes(n) retries every test after it in its scope, as describe.configure({ retries }) does.
+      if (token.value === "jest" && tokens[index + 1]?.value === "." && tokens[index + 2]?.value === "retryTimes" && tokens[index + 3]?.value === "(") {
+        const close = match[index + 3]!;
+        const value = firstNumber(tokens, index + 4, close);
+        if (value !== undefined) groupRetries = Math.max(groupRetries, value);
+        if (value !== undefined && close === index + 5) readSettings.push([index, withSemicolon(close)]);
+        index = close;
+        continue;
+      }
+      const alias = DECLARATION_ALIASES[token.value];
+      const declared = alias ? alias[0] : token.value;
+      const isTestName = declared === "test" || declared === "it";
+      if (!isTestName && declared !== "describe" && !HOOKS.has(declared)) continue;
+      const names = alias ? [...alias] : [token.value];
       let cursor = index + 1;
       while (tokens[cursor]?.value === "." && tokens[cursor + 1]?.type === "ident") { names.push(tokens[cursor + 1]!.value); cursor += 2; }
+      // Vitest's test.skipIf(condition)("title", …) and test.runIf(condition)(…): a conditional skip on the call that
+      // follows. test.each(table)("title %s", …), or with a tagged template table, declares one test per row.
+      let conditionalSkip = false;
+      let each = false;
+      const last = names.at(-1);
+      if ((last === "skipIf" || last === "runIf") && tokens[cursor]?.value === "(" && tokens[match[cursor]! + 1]?.value === "(") {
+        conditionalSkip = true;
+        cursor = match[cursor]! + 1;
+      } else if (last === "each" && tokens[cursor]?.value === "(" && tokens[match[cursor]! + 1]?.value === "(") {
+        each = true;
+        cursor = match[cursor]! + 1;
+      } else if (last === "each" && tokens[cursor]?.type === "template" && !tokens[cursor]!.continued) {
+        // A tagged template table: past its last piece, stepping over nested template literals in substitutions.
+        let end = cursor;
+        for (let depth = tokens[cursor]!.dynamic ? 1 : 0; depth > 0 && end + 1 < to;) {
+          const piece = tokens[++end]!;
+          if (piece.type !== "template") continue;
+          if (piece.continued && !piece.dynamic) depth--;
+          else if (!piece.continued && piece.dynamic) depth++;
+        }
+        if (tokens[end + 1]?.value === "(") { each = true; cursor = end + 1; }
+      }
       if (tokens[cursor]?.value !== "(") continue;
       const open = cursor;
       const close = match[open]!;
-      const members = names.slice(1);
+      const members = names.slice(1).map((name) => MODIFIER_ALIASES[name] ?? name).filter((name) => name !== "skipIf" && name !== "runIf" && name !== "each");
+      // Vitest options before the body: test("title", { retry: 3 }, fn) and describe("title", { retry: 3 }, fn).
+      let ownRetries = 0;
+      if (tokens[open + 2]?.value === "," && tokens[open + 3]?.value === "{") {
+        for (let at = open + 4; at + 2 < match[open + 3]!; at++) {
+          if (tokens[at]!.type === "ident" && tokens[at]!.value === "retry" && tokens[at + 1]!.value === ":") ownRetries = Math.max(ownRetries, firstNumber(tokens, at + 2, match[open + 3]!) ?? 0);
+        }
+      }
+      const groupStart = tests.length;
+      const parameterisedStart = parameterised.length;
+      const afterDeclaration = () => {
+        for (const test of [...tests.slice(groupStart), ...parameterised.slice(parameterisedStart)]) {
+          if (conditionalSkip) test.runtime.push({ modifier: "skip", conditional: true, line: token.line });
+          if (ownRetries) test.retries = Math.max(test.retries ?? 0, ownRetries);
+        }
+      };
       if (members.includes("configure")) {
         // describe.configure({ retries: 3 }) retries every test in its scope; a call with only that is read, not listed.
         for (let at = open + 1; at + 2 < close; at++) {
@@ -801,16 +887,18 @@ export function readTests(source: string): ReadTests {
       }
       const isDescribe = names[0] === "describe" || members.includes("describe");
       const modifiers = new Set(members.filter((name) => DECLARATION_MODIFIERS.has(name)));
-      const title = literalTitle(tokens[open + 1]);
+      // A title of a test.each row is a format ("adds %i"): it stands for one test per row, as a built title does.
+      const title = each ? undefined : literalTitle(tokens[open + 1]);
       if (isDescribe) {
         const anonymous = tokens[open + 1]?.type === "ident" || tokens[open + 1]?.value === "(";
-        if (title === undefined && !anonymous) {
+        if (title === undefined && (!anonymous || each)) {
           unreadableTests.push(token.line);
           const comma = firstComma(open, close);
           if (comma !== undefined) {
             coveredLines.push(token.line);
             scan(comma + 1, close, [...path, code(tokens, open + 1, comma)], new Set([...inherited, ...modifiers]), true);
           }
+          afterDeclaration();
           index = close;
           continue;
         }
@@ -823,6 +911,7 @@ export function readTests(source: string): ReadTests {
           if (body < close && match[body]! < close) { readSettings.push([index, body + 1]); readSettings.push([match[body]!, withSemicolon(close)]); }
         }
         scan(open + 1, close, title === undefined ? path : [...path, title], new Set([...inherited, ...modifiers]), dynamic);
+        afterDeclaration();
         index = close;
         continue;
       }
@@ -831,7 +920,7 @@ export function readTests(source: string): ReadTests {
         // test.skip(condition) and friends at group level apply to every test in the group.
         const modifier = members[0];
         // A template literal first is a title built at run time (test.skip(`a ${b}`, ...)), never a condition.
-        if (members.length === 1 && (modifier === "skip" || modifier === "fixme" || modifier === "fail" || modifier === "slow") && tokens[open + 1]?.type !== "template") {
+        if (!each && !conditionalSkip && members.length === 1 && (modifier === "skip" || modifier === "fixme" || modifier === "fail" || modifier === "slow") && tokens[open + 1]?.type !== "template") {
           const first = tokens[open + 1];
           const unconditional = close === open + 1 || (first?.type === "ident" && first.value === "true" && [",", ")"].includes(tokens[open + 2]?.value ?? ""));
           groupRuntime.push({ modifier, conditional: !unconditional, line: token.line, group: true });
@@ -846,6 +935,7 @@ export function readTests(source: string): ReadTests {
             excluded.push([comma + 1, close]);
           }
         }
+        afterDeclaration();
         index = close;
         continue;
       }
@@ -857,6 +947,7 @@ export function readTests(source: string): ReadTests {
         tests.push({ title: uniqueTitle([...path, title]), line: token.line, modifiers: new Set([...inherited, ...modifiers]), ownModifiers: modifiers, ...readBody(tokens, match, open + 2, close) });
         excluded.push([index, withSemicolon(close)]);
       }
+      afterDeclaration();
       index = close;
     }
     if (groupRuntime.length) for (const test of [...tests.slice(firstTest), ...parameterised.slice(firstParameterised)]) test.runtime.push(...groupRuntime);
@@ -918,12 +1009,13 @@ function align<T extends { key: string }>(base: readonly T[], head: readonly T[]
 const finding = (kind: TestChangeKind, detail: string, baseLine?: number, headLine?: number): TestChangeFinding =>
   ({ kind, effect: testChangeEffect(kind), detail: clip(detail), ...(baseLine ? { baseLine } : {}), ...(headLine ? { headLine } : {}) });
 const assertionText = (entry: Expectation) => `expect${entry.soft ? ".soft" : entry.poll ? ".poll" : ""}(${entry.subject})${entry.not ? ".not" : ""}.${entry.matcher}(${entry.args})`;
-const MODIFIER_KIND: Record<string, TestChangeKind> = { skip: "skip-added", fixme: "fixme-added", fail: "fail-added", only: "only-added" };
+const MODIFIER_KIND: Record<string, TestChangeKind> = { skip: "skip-added", fixme: "fixme-added", fail: "fail-added", only: "only-added", todo: "skip-added" };
 const MODIFIER_TEXT: Record<string, string> = {
   skip: "The test is now skipped (test.skip).",
   fixme: "The test is now marked fixme, so it is skipped.",
   fail: "The test is now expected to fail (test.fail): it passes when it fails.",
   only: "test.only was added: other tests in the run stop running.",
+  todo: "The test is now a todo (test.todo): it does not run.",
 };
 
 /**
@@ -1070,9 +1162,25 @@ function movedAssertion(entry: Expectation, head: TestUnit, helpers: readonly Te
 /** Code read from the page, without the `this.` and `page.` a page object adds: `this.page.getByTestId("total")` is `getByTestId("total")`. */
 const onPage = (text: string) => text.replace(/^this\./, "").replace(/^page\b\.?/, "");
 
+/** A step's method for pairing: `type` is the deprecated name of `pressSequentially`. */
+const stepMethod = (method: string) => method === "type" ? "pressSequentially" : method;
+
+/** A subject that finds an element by a locator call (getByRole, locator, frameLocator…). */
+const LOCATOR_CALL = /(?:^|[.\s(])(?:getBy(?:Role|Label|Text|TestId|Placeholder|AltText|Title)|locator|frameLocator)\(/;
+
+/**
+ * The same check on another element: the matcher, its negation, softness and expected value are unchanged, the
+ * subject is not, and both subjects find an element with a locator. A retried block (toPass, expect.poll) is not one.
+ */
+function retargeted(before: Expectation, after: Expectation): boolean {
+  return before.matcher === after.matcher && before.matcher !== "toPass" && !before.poll && !after.poll
+    && before.not === after.not && before.soft === after.soft && before.args === after.args
+    && onPage(before.subject) !== onPage(after.subject) && LOCATOR_CALL.test(before.subject) && LOCATOR_CALL.test(after.subject);
+}
+
 export function compareTest(base: TestUnit, head: TestUnit, helpers: readonly TestUnit[] = []): TestChangeFinding[] {
   const findings: TestChangeFinding[] = [];
-  for (const modifier of ["skip", "fixme", "fail", "only"]) {
+  for (const modifier of ["skip", "fixme", "fail", "only", "todo"]) {
     if (head.modifiers.has(modifier) && !base.modifiers.has(modifier)) findings.push(finding(MODIFIER_KIND[modifier]!, MODIFIER_TEXT[modifier]!, base.line, head.line));
   }
   if (head.modifiers.has("slow") && !base.modifiers.has("slow")) findings.push(finding("timeout-raised", "test.slow() was added: the timeout is tripled.", base.line, head.line));
@@ -1091,6 +1199,29 @@ export function compareTest(base: TestUnit, head: TestUnit, helpers: readonly Te
   const pairs = align(base.expectations, head.expectations);
   const matchedBase = new Set(pairs.map(([i]) => i));
   const matchedHead = new Set(pairs.map(([, j]) => j));
+  // Between two aligned assertions, one that makes the same check (matcher, negation and expected value) on a changed
+  // locator is a retarget: one assertion-retargeted finding, not one assertion removed and another added. It still
+  // weakens: the old element is no longer checked, which is also how a check is moved off a broken element. Both
+  // subjects must find an element by a locator, neither subject may still be checked on the other side, and a retried
+  // block (toPass, expect.poll) is compared only by its text.
+  const retargets: [number, number][] = [];
+  const baseSubjects = new Set(base.expectations.map((entry) => onPage(entry.subject)));
+  const headSubjects = new Set(head.expectations.map((entry) => onPage(entry.subject)));
+  const assertionAnchors: [number, number][] = [[-1, -1], ...pairs, [base.expectations.length, head.expectations.length]];
+  for (let gap = 0; gap + 1 < assertionAnchors.length; gap++) {
+    let j = assertionAnchors[gap]![1] + 1;
+    for (let i = assertionAnchors[gap]![0] + 1; i < assertionAnchors[gap + 1]![0]; i++) {
+      for (let candidate = j; candidate < assertionAnchors[gap + 1]![1]; candidate++) {
+        if (retargeted(base.expectations[i]!, head.expectations[candidate]!) && !headSubjects.has(onPage(base.expectations[i]!.subject)) && !baseSubjects.has(onPage(head.expectations[candidate]!.subject))) { retargets.push([i, candidate]); matchedBase.add(i); matchedHead.add(candidate); j = candidate + 1; break; }
+      }
+    }
+  }
+  for (const [i, j] of retargets) {
+    const before = base.expectations[i]!;
+    const after = head.expectations[j]!;
+    findings.push(finding("assertion-retargeted", `The assertion ${assertionText(before)} now checks another element: ${assertionText(after)}.`, before.line, after.line));
+    if (!before.conditional && after.conditional) findings.push(finding("assertion-made-conditional", `The assertion ${assertionText(after)} now runs only conditionally (inside if, else, try or catch, or before .catch).`, before.line, after.line));
+  }
   base.expectations.forEach((entry, i) => {
     if (matchedBase.has(i)) return;
     // Moved into a helper the test now calls (a page object): a change the rerun still checks, not a removal.
@@ -1123,13 +1254,20 @@ export function compareTest(base: TestUnit, head: TestUnit, helpers: readonly Te
   const stepBase = new Set(stepPairs.map(([i]) => i));
   const stepHead = new Set(stepPairs.map(([, j]) => j));
   // Between two aligned steps, a step whose receiver changed but whose method did not is a retarget, reported once
-  // as target-changed below, not as one step removed and another added.
+  // as target-changed below, not as one step removed and another added. `type` and `pressSequentially` are one method
+  // (the first is the deprecated name of the second). A navigation whose address changed is one navigation-changed
+  // finding, which still weakens: the old page is no longer visited.
   const anchors: [number, number][] = [[-1, -1], ...stepPairs, [base.steps.length, head.steps.length]];
   for (let gap = 0; gap + 1 < anchors.length; gap++) {
     let j = anchors[gap]![1] + 1;
     for (let i = anchors[gap]![0] + 1; i < anchors[gap + 1]![0]; i++) {
       for (let candidate = j; candidate < anchors[gap + 1]![1]; candidate++) {
-        if (base.steps[i]!.method === head.steps[candidate]!.method && base.steps[i]!.method !== "goto") { stepBase.add(i); stepHead.add(candidate); j = candidate + 1; break; }
+        const before = base.steps[i]!;
+        const after = head.steps[candidate]!;
+        if (stepMethod(before.method) !== stepMethod(after.method)) continue;
+        stepBase.add(i); stepHead.add(candidate); j = candidate + 1;
+        if (before.method === "goto") findings.push(finding("navigation-changed", `The step ${before.text} now goes elsewhere: ${after.text}.`, before.line, after.line));
+        break;
       }
     }
   }
@@ -1151,6 +1289,7 @@ export function compareTest(base: TestUnit, head: TestUnit, helpers: readonly Te
   }
   if (head.scripts > base.scripts) findings.push(finding("init-script-added", "page.addInitScript was added: the test now runs a script of its own in the page before the page's code, which can replace what the page does (fetch, storage, dates), so the page is no longer tested as users get it.", base.line, head.line));
   if ((head.edits ?? 0) > (base.edits ?? 0)) findings.push(finding("page-edited", "A page.evaluate or $eval that changes the page was added: the test now sets text, removes or inserts elements, or clicks from a script, so what it then checks may be what the test wrote, not what the product shows.", base.line, head.line));
+  if ((head.mocks ?? 0) > (base.mocks ?? 0)) findings.push(finding("mock-added", "A mock was added (vi.mock, jest.mock, spyOn, mockReturnValue and the like): the test now answers with its own value or code where the real one ran.", base.line, head.line));
   if (head.stubs > base.stubs) findings.push(finding("network-stubbed", "page.route, routeFromHAR or routeWebSocket was added: the test now answers some of the page's requests itself, so the server's own answer is no longer tested.", base.line, head.line));
   if (head.narrowing > base.narrowing) findings.push(finding("first-added", ".first(), .last() or .nth() was added: a duplicated element would no longer fail the test.", base.line, head.line));
   // An assertion block retried until it passes (toPass, often with a reload inside) or a polled value passes on any
@@ -1171,7 +1310,7 @@ export function compareTest(base: TestUnit, head: TestUnit, helpers: readonly Te
  * added next to it. A test with a finding that weakens or changes it is already listed and rerun.
  */
 function withUnexplained(findings: TestChangeFinding[], base: TestUnit, head: TestUnit, what: "test" | "helper"): TestChangeFinding[] {
-  if (base.bodyHash === head.bodyHash) return findings;
+  if (base.bodyHash === head.bodyHash || (base.shapeHash !== undefined && base.shapeHash === head.shapeHash)) return findings;
   const unexplained = !findings.length || (findings.every((entry) => entry.effect === "neutral") && base.residualHash !== undefined && base.residualHash !== head.residualHash);
   if (!unexplained) return findings;
   const text = findings.length
@@ -1245,18 +1384,37 @@ export function compareTestFiles(base: ReadTests | undefined, head: ReadTests | 
   const scopeOf = (test: TestUnit) => test.title.slice(0, -1).join("\u0000");
   // Hooks are never paired this way: a test whose assertion moved into a beforeAll is a test removed.
   const similar = (a: TestUnit, b: TestUnit) => a.expectations.length > 0 && !isHook(a.title) && !isHook(b.title) && scopeOf(a) === scopeOf(b) && assertionSignature(a) === assertionSignature(b);
-  const identical = new Set(unpairedBase.filter((test) => unpairedHead.some((candidate) => candidate.bodyHash === test.bodyHash)));
+  // The same code, also after a formatter added trailing commas.
+  const sameCode = (a: TestUnit, b: TestUnit) => a.bodyHash === b.bodyHash || (a.shapeHash !== undefined && a.shapeHash === b.shapeHash);
+  const identical = new Set(unpairedBase.filter((test) => unpairedHead.some((candidate) => sameCode(candidate, test))));
+  // A test moved into another describe block (or out of one, or whose describe was renamed) keeps its own title: it
+  // is paired when that title is the only one of its kind among the unpaired tests on each side, and compared, with a
+  // note that the hooks around it may differ.
+  const lastTitle = (test: TestUnit) => test.title.at(-1) ?? "";
+  const movable = (test: TestUnit) => !isHook(test.title) && !isHelper(test.title);
+  const sameTitle = (list: readonly TestUnit[], title: string) => list.filter((other) => movable(other) && lastTitle(other) === title);
   for (const test of unpairedBase) {
-    let renamed = unpairedHead.find((candidate) => candidate.bodyHash === test.bodyHash && !pairedHead.has(candidate));
-    let note = false;
+    let renamed = unpairedHead.find((candidate) => sameCode(candidate, test) && !pairedHead.has(candidate));
+    let note: "renamed" | "moved" | undefined;
     if (!renamed && !identical.has(test)) {
       const candidates = unpairedHead.filter((candidate) => !pairedHead.has(candidate) && similar(test, candidate));
-      if (candidates.length === 1 && unpairedBase.filter((other) => !identical.has(other) && similar(other, candidates[0]!)).length === 1) { renamed = candidates[0]; note = true; }
+      if (candidates.length === 1 && unpairedBase.filter((other) => !identical.has(other) && similar(other, candidates[0]!)).length === 1) { renamed = candidates[0]; note = "renamed"; }
+    }
+    // The same code moved into another describe block: noted only when nothing else is found, so it is still listed
+    // and rerun, as the hooks around it may differ.
+    const movedSame = Boolean(renamed && !note && movable(test) && scopeOf(renamed) !== scopeOf(test));
+    if (!renamed && !identical.has(test) && movable(test)) {
+      const candidates = sameTitle(unpairedHead, lastTitle(test)).filter((candidate) => !pairedHead.has(candidate) && scopeOf(candidate) !== scopeOf(test));
+      if (candidates.length === 1 && sameTitle(unpairedHead, lastTitle(test)).length === 1 && sameTitle(unpairedBase, lastTitle(test)).length === 1) { renamed = candidates[0]; note = "moved"; }
     }
     if (renamed) {
       pairedHead.add(renamed);
       const compared = withUnexplained(compareTest(test, renamed, callable), test, renamed, "test");
-      const findings = note ? [finding("body-changed", `The test was renamed from ${JSON.stringify(plainTitle(test.title).at(-1))}, and its code changed; its assertions are the same.`, test.line, renamed.line), ...compared.filter((entry) => entry.kind !== "body-changed" || !entry.detail.startsWith("Other code"))] : compared;
+      const scope = (unit: TestUnit) => unit.title.length > 1 ? JSON.stringify(plainTitle(unit.title.slice(0, -1)).join(" > ")) : "the top level of the file";
+      const findings = note === "renamed" ? [finding("body-changed", `The test was renamed from ${JSON.stringify(plainTitle(test.title).at(-1))}, and its code changed; its assertions are the same.`, test.line, renamed.line), ...compared.filter((entry) => entry.kind !== "body-changed" || !entry.detail.startsWith("Other code"))]
+        : note === "moved" ? [finding("body-changed", `The test moved from ${scope(test)} to ${scope(renamed)}, so the hooks and options around it may differ.`, test.line, renamed.line), ...compared.filter((entry) => entry.kind !== "body-changed" || !entry.detail.startsWith("Other code"))]
+        : movedSame && !compared.length ? [finding("body-changed", `The test moved from ${scope(test)} to ${scope(renamed)}, so the hooks and options around it may differ.`, test.line, renamed.line)]
+        : compared;
       if (findings.length) results.push(withValues({ title: plainTitle(renamed.title), baseLine: test.line, headLine: renamed.line, findings, digest: changeDigest(test, renamed) }, test, renamed));
       continue;
     }
@@ -1270,9 +1428,12 @@ export function compareTestFiles(base: ReadTests | undefined, head: ReadTests | 
     // A new hook that runs for tests that already existed weakens them with a skip or a network stub. One in a new
     // describe block, around new tests only, is part of those new tests.
     const scope = test.title.slice(0, -1);
-    const coversOld = isHook(test.title) && baseTests.some((old) => !isHook(old.title) && old.title.length > scope.length && scope.every((part, index) => old.title[index] === part));
-    const born = coversOld ? ["skip-added", "fixme-added", "fail-added", "only-added", "conditional-skip-added", "network-stubbed", "init-script-added", "page-edited", "retry-added"] : ["skip-added", "fixme-added", "fail-added", "only-added"];
-    findings.push(...compareTest(empty, test).filter((entry) => born.includes(entry.kind)));
+    // A test paired with an old one (moved into this scope, or under its old title) is an old test too.
+    const inScope = (other: TestUnit) => !isHook(other.title) && other.title.length > scope.length && scope.every((part, index) => other.title[index] === part);
+    const coversOld = isHook(test.title) && (baseTests.some(inScope) || headTests.some((other) => pairedHead.has(other) && inScope(other)));
+    const born = coversOld ? ["skip-added", "fixme-added", "fail-added", "only-added", "conditional-skip-added", "network-stubbed", "mock-added", "init-script-added", "page-edited", "retry-added"] : ["skip-added", "fixme-added", "fail-added", "only-added"];
+    // A new test.todo is a test not written yet, not one turned off.
+    if (!test.modifiers.has("todo")) findings.push(...compareTest(empty, test).filter((entry) => born.includes(entry.kind)));
     results.push({ title: plainTitle(test.title), headLine: test.line, findings, digest: changeDigest(undefined, test) });
   }
   return results;
@@ -1302,7 +1463,7 @@ export function compareSupport(base: readonly TestUnit[] | undefined, head: read
   }
   for (const unit of head ?? []) {
     if (paired.has(unit)) continue;
-    const findings = compareTest(empty(unit), unit).filter((entry) => ["skip-added", "fixme-added", "fail-added", "conditional-skip-added", "network-stubbed", "init-script-added", "page-edited"].includes(entry.kind));
+    const findings = compareTest(empty(unit), unit).filter((entry) => ["skip-added", "fixme-added", "fail-added", "conditional-skip-added", "network-stubbed", "mock-added", "init-script-added", "page-edited"].includes(entry.kind));
     if (findings.length) results.push({ title: plainTitle(unit.title), headLine: unit.line, findings, digest: changeDigest(undefined, unit) });
   }
   return results;

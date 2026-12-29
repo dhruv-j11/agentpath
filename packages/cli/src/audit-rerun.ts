@@ -204,6 +204,8 @@ export async function rerunAudit(cwd: string, report: AuditReport, options: Reru
     const basePath = file.previousPath ?? file.path;
     for (const test of file.tests) {
       if (!test.findings.some((finding) => finding.effect !== "neutral")) continue;
+      // A Vitest or Jest test read with --unit: the rerun runs Playwright only.
+      if (file.runner) { outcomes.set(test, notRerun(`The rerun runs Playwright tests only; this ${file.runner === "vitest" ? "Vitest" : "Jest"} test was read from source only.`)); continue; }
       // test.only focuses the whole Playwright run, so it cannot run beside the others; --fail-on-change-needed fails on it.
       if (test.findings.some((finding) => finding.kind === "only-added")) {
         outcomes.set(test, { rerun: { outcome: "not-applicable", old: "not-run", new: "not-run", reason: "test.only focuses the whole Playwright run, so it is not rerun beside other tests." } });

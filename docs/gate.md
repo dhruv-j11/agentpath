@@ -1,20 +1,32 @@
 # AgentPath merge gate
 
-Checks changes to Playwright tests before they merge. A coding agent or a self-healing tool that makes a failing test pass can also hide a real bug: a skipped test, a removed assertion, a value changed to whatever the page now shows. The gate lists those changes, reruns the old tests against the new build, and fails the check when a change hid a failure.
+Checks changes to Playwright tests before they merge. A coding agent or a self-healing tool that makes a failing test pass can also hide a real bug: a skipped test, a removed assertion, a value changed to whatever the page now shows. The gate lists those changes, can rerun the old tests against the new build, and fails the check when a test passes only because it was weakened.
 
 This package carries the gate only: `audit`, `ledger` and `explain`, and the Playwright reporter and fixture. It downloads no browser and runs no server. Browser tasks, Studio, `watch` and the MCP server are in the full toolkit, the package `agentpath-full`, which also carries the gate.
 
 ## Install and run
 
-Node 22.13 or later, in a repository with Playwright tests:
+You need git and Node.js 22.13+ or 24+. See it on a [demo pull request](https://github.com/dhruv-j11/agentpath-demo/pull/1), where a checkout total breaks and the test is changed to pass. This runs nothing from the repository:
 
 ```bash
-npm install --save-dev agentpath@next
+git clone https://github.com/dhruv-j11/agentpath-demo.git && cd agentpath-demo
+npx agentpath audit --base origin/main --head origin/refactor-total e2e
 ```
 
+In your own repository, on a branch that changes tests, replace `e2e` with your Playwright directory:
+
 ```bash
-npx agentpath audit --base origin/main --rerun --fail-on-change-needed
+npx agentpath ledger e2e                      # tests left turned off, on any branch
+npx agentpath audit --base origin/main e2e    # test changes on this branch, once committed
 ```
+
+To see whether a change hid a failure, run the old tests on this build:
+
+```bash
+npx agentpath audit --base origin/main --rerun --fail-on-change-needed e2e
+```
+
+To pin a version for your project, `npm install --save-dev agentpath`.
 
 `--rerun` runs your own Playwright, configuration and web server in this checkout, so run it where your tests already run. Without `--rerun`, `audit` reads git only and runs nothing. As a pull request check, see [Running AgentPath in CI](ci.md#checking-test-changes-on-pull-requests): the recommended required check runs with `--strict`, and one approval of the latest commit by a maintainer accepts everything the gate lists.
 
@@ -76,9 +88,10 @@ A coding agent that knows the rule before it opens a pull request costs nobody a
   the failure in the pull request.
 - Before opening a pull request that changes tests, run
   `npx --yes agentpath audit --base origin/main --fail-on-weakening e2e`. Exit 1 names each weakening: undo it,
-  or say which product change it follows. Exit 3 means something was not read.
+  or say which product change it follows. Exit 3 means something was not read. It reads source only, so a
+  legitimate change can be listed too: saying which product change it follows is enough.
 - A required check reruns the old version of every changed test on the new build. A test change that hides
   a failure fails the check, and a changed expected value needs a maintainer's approval.
 ```
 
-The check's job summary tells a person what to do in the same terms ("For the contributor"). A Claude Code plugin and a Cursor rule with the same rule are in the source repository's `integrations/` folder, and its `docs/for-agents.md` gives an agent the commands and exit codes on one page.
+The check's job summary tells a person what to do in the same terms ("For the contributor"). `npx skills add dhruv-j11/agentpath` installs the same rules as a skill for Claude Code, Codex, Cursor and other agents, and [for agents](https://github.com/dhruv-j11/agentpath/blob/main/docs/for-agents.md) gives the commands and exit codes on one page.

@@ -22,7 +22,7 @@ jobs:
         with: { fetch-depth: 0 }   # audit needs the merge base, ledger the history
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm install --global --ignore-scripts agentpath@0.1.0-alpha.8
+      - run: npm install --global --ignore-scripts agentpath@0.1.0-alpha.9
       # Reads git only: lists turned-off tests and the test changes in this pull request.
       - run: agentpath ledger --summary "$GITHUB_STEP_SUMMARY"
       # e2e is your Playwright directory (give each suite's, if you have several): a pull request that changes only

@@ -180,10 +180,10 @@ try {
   const manifest = {
     name, version, ...(forRegistry ? {} : { private: true }),
     description: gateOnly
-      ? "A merge gate for Playwright tests: fails a pull request whose test changes hide a failure, and explains why a Playwright test failed."
+      ? "Checks whether a failing Playwright test was fixed or just weakened: lists skipped and loosened tests in a pull request, reruns the old ones, and explains failures."
       : "Checks AI-made changes to Playwright tests before they merge, and explains why a Playwright test failed: the test or the site.",
-    keywords: ["playwright", "e2e", "testing", "ci", "test-healing", "coding-agents", "code-review"],
-    homepage: "https://github.com/dhruv-j11/agentpath#readme",
+    keywords: ["playwright", "playwright-test", "playwright-reporter", "e2e", "testing", "test-automation", "ci", "github-actions", "flaky-tests", "test-healing", "coding-agents", "ai-agents", "code-review"],
+    homepage: "https://useagentpath.vercel.app",
     // The packed README and guides come from docs/, so npm resolves their relative links there.
     repository: { type: "git", url: "git+https://github.com/dhruv-j11/agentpath.git", directory: "docs" },
     bugs: { url: "https://github.com/dhruv-j11/agentpath/issues" },

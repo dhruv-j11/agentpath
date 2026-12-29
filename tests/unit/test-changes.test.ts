@@ -300,7 +300,78 @@ describe("comparing tests", () => {
   it("shows a template navigation target as written", () => {
     const head = BASE.replace('page.goto("/shop")', "page.goto(`${base}/shop/${id}`, { waitUntil: \"load\" })");
     const details = compare(BASE, head).flatMap((test) => test.findings.map((finding) => finding.detail));
-    expect(details).toContain("The step page.goto(`${base}/shop/${id}`) was added.");
+    expect(details).toContain('The step page.goto("/shop") now goes elsewhere: page.goto(`${base}/shop/${id}`).');
+  });
+
+  it("reads the same check on a renamed or moved element as one retargeted assertion, which still weakens", () => {
+    const head = BASE.replace('expect(page.getByRole("status"))', 'expect(page.getByRole("alert"))');
+    const retarget = compare(BASE, head);
+    expect(kinds(retarget)).toEqual(["assertion-retargeted", "target-changed"]);
+    const found = retarget[0]!.findings.find((finding) => finding.kind === "assertion-retargeted")!;
+    expect(found.effect).toBe("weakens");
+    expect(found.detail).toBe('The assertion expect(page.getByRole("status")).toHaveText("1 item") now checks another element: expect(page.getByRole("alert")).toHaveText("1 item").');
+    // Scoped to a region (no locator removed), or narrowed with .first(), which is still named.
+    expect(kinds(compare(BASE, BASE.replace('expect(page.getByRole("status"))', 'expect(page.getByLabel("Cart").getByRole("status"))')))).toEqual(["assertion-retargeted"]);
+    expect(kinds(compare(BASE, BASE.replace('expect(page.getByRole("status"))', 'expect(page.getByRole("status").first())')))).toEqual(["assertion-retargeted", "first-added"]);
+    // A changed expected value, matcher or negation on the new element is a removal and an addition.
+    expect(kinds(compare(BASE, head.replace('toHaveText("1 item")', 'toHaveText("2 items")')))).toEqual(["assertion-added", "assertion-removed", "target-changed"]);
+    expect(kinds(compare(BASE, head.replace('toHaveText("1 item")', 'toContainText("1 item")')))).toEqual(["assertion-added", "assertion-removed", "target-changed"]);
+    // A check moved onto a value that is not an element is a removal.
+    const constant = BASE.replace('await expect(page.getByRole("status")).toHaveText("1 item");', 'await expect(page.getByRole("status")).toBeVisible();').replace("await expect(page).toHaveURL(/cart/);", "await expect(page).toHaveURL(/cart/);\n  const ok = true;");
+    expect(kinds(compare(constant, constant.replace('expect(page.getByRole("status")).toBeVisible()', "expect(ok).toBeVisible()")))).toEqual(["assertion-added", "assertion-removed"]);
+    // A removed check beside an added one on an element the test already checked is a removal, not a retarget.
+    const two = BASE.replace('await expect(page).toHaveURL(/cart/);', 'await expect(page.getByRole("banner")).toHaveText("Shop");\n  await expect(page.getByRole("status")).toBeVisible();');
+    expect(kinds(compare(two, two.replace('expect(page.getByRole("status")).toBeVisible()', 'expect(page.getByRole("banner")).toBeVisible()')))).toEqual(["assertion-added", "assertion-removed"]);
+    // Made conditional on the way: still named.
+    expect(kinds(compare(BASE, head.replace('await expect(page.getByRole("alert")).toHaveText("1 item");', 'if (open) await expect(page.getByRole("alert")).toHaveText("1 item");')))).toEqual(["assertion-made-conditional", "assertion-retargeted", "target-changed"]);
+  });
+
+  it("pairs a test moved into another describe block, and one a formatter rewrapped", () => {
+    const top = `import { test, expect } from "@playwright/test";
+test("has title", async ({ page }) => { await expect(page).toHaveTitle("Shop"); });
+test("has email link", async ({ page }) => {
+  const link = page.getByRole("link", { name: "mail" });
+  await expect(link).toHaveAttribute("href", "mailto:a@example.test");
+});
+`;
+    const grouped = `import { test, expect } from "@playwright/test";
+test.describe("contents", () => {
+  test.beforeEach(async ({ page }) => { await page.goto("/"); });
+  test("has title", async ({ page }) => { await expect(page).toHaveTitle("Shop"); });
+  test("has email link", async ({ page }) => {
+    const link = page.getByRole("link", { name: "mail" });
+    await expect(link).toHaveAttribute(
+      "href",
+      "mailto:a@example.test",
+    );
+  });
+});
+`;
+    const moved = compare(top, grouped);
+    // Both tests are paired (one rewrapped by a formatter), each with a note that the hooks around it may differ, and
+    // the new hook runs for old tests.
+    expect(kinds(moved)).toEqual(["body-changed", "body-changed", "test-added"]);
+    // A stub in that new hook weakens the old tests it now covers.
+    const stubbed = grouped.replace('await page.goto("/");', 'await page.route("**/api/**", (route) => route.abort()); await page.goto("/");');
+    expect(kinds(compare(top, stubbed))).toEqual(["body-changed", "body-changed", "network-stubbed", "test-added"]);
+    // Moved and changed: compared, with a note that the hooks around it may differ.
+    const changed = compare(top, grouped.replace('toHaveTitle("Shop")', 'toHaveTitle(/Shop/)'));
+    const title = changed.find((test) => test.title.at(-1) === "has title")!;
+    expect(title.findings.map((finding) => finding.kind)).toEqual(["body-changed", "expected-changed"]);
+    expect(title.findings[0]!.detail).toBe('The test moved from the top level of the file to "contents", so the hooks and options around it may differ.');
+    // Two tests with that title on one side, in two describe blocks: not paired by title (the email test still is).
+    const twice = grouped.replace('test.describe("contents", () => {', 'test.describe("other", () => { test("has title", async ({ page }) => { await expect(page).toHaveURL(/x/); }); });\ntest.describe("contents", () => {');
+    expect(kinds(compare(top, twice.replace('toHaveTitle("Shop")', 'toHaveTitle(/Shop/)')))).toEqual(["body-changed", "test-added", "test-added", "test-added", "test-removed"]);
+  });
+
+  it("pairs the deprecated type() with pressSequentially(), and reads a changed navigation as one finding that weakens", () => {
+    const typed = BASE.replace('await page.goto("/shop");', 'await page.goto("/shop");\n  await page.getByLabel("Search").type("lamp");');
+    expect(kinds(compare(typed, typed.replace('.type("lamp")', '.pressSequentially("lamp")')))).toEqual(["body-changed"]);
+    const moved = compare(BASE, BASE.replace('page.goto("/shop")', 'page.goto("/shop?beta=false")'));
+    expect(kinds(moved)).toEqual(["navigation-changed"]);
+    expect(moved[0]!.findings[0]!).toMatchObject({ effect: "weakens", detail: 'The step page.goto("/shop") now goes elsewhere: page.goto("/shop?beta=false").' });
+    // Removing the navigation is still a removal.
+    expect(kinds(compare(BASE, BASE.replace('  await page.goto("/shop");\n', "")))).toEqual(["action-removed"]);
   });
 
   it("prints repository text without control, format or line-separator characters", () => {
@@ -690,5 +761,55 @@ describe("testMatch", () => {
     // A project on the default match, or another configuration over the same files, keeps the default names.
     expect(isSelectedTestFile("products/x/unit.spec.ts", [{ ...narrow[0]!, narrows: false }])).toBe(true);
     expect(isSelectedTestFile("products/x/unit.spec.ts", [...narrow, { config: "products/playwright.config.ts", dir: "products", kind: "default" }])).toBe(true);
+  });
+});
+
+describe("reading Vitest and Jest tests", () => {
+  const UNIT = `import { describe, expect, it, vi } from "vitest";
+import { total } from "../src/cart";
+describe("cart", () => {
+  it("adds the prices", () => {
+    expect(total([1, 2])).toBe(3);
+  });
+  it("is zero when empty", () => {
+    expect(total([])).toBe(0);
+  });
+});
+`;
+
+  it("reads xit, fit, todo, fails and the Vitest conditional skips as Playwright's modifiers", () => {
+    expect(kinds(compare(UNIT, UNIT.replace('it("adds the prices"', 'it.skip("adds the prices"')))).toEqual(["skip-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('it("adds the prices"', 'xit("adds the prices"')))).toEqual(["skip-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('describe("cart"', 'xdescribe("cart"')))).toEqual(["skip-added", "skip-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('it("adds the prices"', 'fit("adds the prices"')))).toEqual(["only-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('it("adds the prices"', 'it.fails("adds the prices"')))).toEqual(["fail-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('it("adds the prices"', 'it.skipIf(process.env.CI)("adds the prices"')))).toEqual(["conditional-skip-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('describe("cart"', 'describe.runIf(isLinux)("cart"')))).toEqual(["conditional-skip-added", "conditional-skip-added"]);
+    // A test turned into a todo no longer runs; a new todo is a test not written yet.
+    const todo = UNIT.replace(/  it\("adds the prices", \(\) => \{\n.*\n  \}\);/, '  it.todo("adds the prices");');
+    expect(kinds(compare(UNIT, todo))).toEqual(["assertion-removed", "skip-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('describe("cart", () => {', 'describe("cart", () => {\n  it.todo("rounds the total");')))).toEqual(["test-added"]);
+  });
+
+  it("reads an added mock as a weakening, in the test or in a hook that covers old tests", () => {
+    const mocked = UNIT.replace("    expect(total([1, 2])).toBe(3);", '    vi.spyOn(prices, "lookup").mockReturnValue(1);\n    expect(total([1, 2])).toBe(3);');
+    const found = compare(UNIT, mocked);
+    expect(kinds(found)).toEqual(["mock-added"]);
+    expect(found[0]!.findings[0]!.effect).toBe("weakens");
+    expect(kinds(compare(UNIT, UNIT.replace('describe("cart", () => {', 'describe("cart", () => {\n  beforeEach(() => { vi.mock("../src/prices"); });')))).toEqual(["mock-added", "test-added"]);
+    // A jest.fn() alone answers nothing; jest.fn().mockResolvedValue does.
+    const jest = UNIT.replace('from "vitest"', 'from "@jest/globals"');
+    expect(kinds(compare(jest, jest.replace("    expect(total([]))", "    const fetch = jest.fn();\n    expect(total([]))")))).toEqual(["body-changed"]);
+    expect(kinds(compare(jest, jest.replace("    expect(total([]))", "    const fetch = jest.fn().mockResolvedValue({ ok: true });\n    expect(total([]))")))).toEqual(["mock-added"]);
+  });
+
+  it("reads a test.each row's title as standing for several tests, and retry options as retries", () => {
+    const each = UNIT.replace('  it("is zero when empty", () => {\n    expect(total([])).toBe(0);\n  });', '  it.each([[[], 0], [[2], 2]])("totals %j as %i", (items, sum) => {\n    expect(total(items)).toBe(sum);\n  });');
+    const read = readTests(each);
+    expect(read.tests.map((test) => test.title)).toEqual([["cart", "adds the prices"]]);
+    expect(read.parameterised.map((test) => test.title)).toEqual([["cart", '"totals %j as %i"']]);
+    expect(readTests(each.replace("it.each([[[], 0], [[2], 2]])", "it.each`\n  items | sum\n  ${[]} | ${0}\n`")).parameterised).toHaveLength(1);
+    expect(kinds(compare(UNIT, UNIT.replace('it("adds the prices", ()', 'it("adds the prices", { retry: 3 }, ()')))).toEqual(["retry-added"]);
+    expect(kinds(compare(UNIT, UNIT.replace('describe("cart", () => {', 'describe("cart", () => {\n  jest.retryTimes(2);')))).toEqual(["retry-added", "retry-added"]);
   });
 });

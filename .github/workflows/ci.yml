@@ -41,7 +41,7 @@ jobs:
         with:
           name: agentpath-rc
           path: |
-            ${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.8.tgz
+            ${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.9.tgz
             ${{ runner.temp }}/agentpath-release/pack-manifest.json
           if-no-files-found: error
           retention-days: 7
@@ -117,7 +117,7 @@ jobs:
       - name: Verify the installed tarball from a clean consumer directory
         env:
           AGENTPATH_SMOKE_TRACE_DIR: ${{ runner.temp }}/studio-trace
-        run: node scripts/smoke-release.mjs "${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.8.tgz"
+        run: node scripts/smoke-release.mjs "${{ runner.temp }}/agentpath-release/agentpath-full-0.1.0-alpha.9.tgz"
       - name: Keep the Studio trace of a failed smoke
         if: failure()
         uses: actions/upload-artifact@v4

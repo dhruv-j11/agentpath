@@ -43,7 +43,7 @@ npx agentpath audit --base <merge-commit>^1 --head <merge-commit> e2e  # or one 
 
 `audit` compares commits, so commit your changes first. On `main` itself there is nothing to compare, and it lists 0 tests. The list says what changed, not whether it hid a bug; for that, the old tests have to run ([`--rerun`](docs/audit.md#rerunning-the-old-tests---rerun)).
 
-> **Status: early alpha, `0.1.0-alpha.8`.** Use it on code and sites you are authorized to test.
+> **Status: early alpha, `0.1.0-alpha.9`.** Use it on code and sites you are authorized to test.
 
 ## What it does
 

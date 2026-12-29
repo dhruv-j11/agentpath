@@ -233,6 +233,17 @@ export const PLAYWRIGHT_IMPORT = /(?:from|import|require\s*\()\s*['"`][^'"`\n]*p
 export const OTHER_RUNNER_IMPORT = /(?:from|import|require\s*\()\s*['"`](?:vitest|mocha|jest|@jest\/globals|node:test|ava|uvu|bun:test)['"`]/;
 /** Whether a source imports another test runner and no Playwright module. */
 export const usesOtherRunnerSource = (source: string) => OTHER_RUNNER_IMPORT.test(source) && !PLAYWRIGHT_IMPORT.test(source);
+/**
+ * The unit runner a test file of another runner imports, for `audit --unit`: "vitest" or "jest" (`jest` or
+ * `@jest/globals`). Undefined for a Playwright file, for any other runner, and for a file that imports both.
+ */
+export function unitRunner(source: string): "vitest" | "jest" | undefined {
+  if (!usesOtherRunnerSource(source)) return undefined;
+  const vitest = /(?:from|import|require\s*\()\s*['"`]vitest['"`]/.test(source);
+  const jest = /(?:from|import|require\s*\()\s*['"`](?:jest|@jest\/globals)['"`]/.test(source);
+  const others = /(?:from|import|require\s*\()\s*['"`](?:mocha|node:test|ava|uvu|bun:test)['"`]/.test(source);
+  return others || vitest === jest ? undefined : vitest ? "vitest" : "jest";
+}
 
 /** A command-line mistake: the command prints the message and exits 2. */
 export class GitUsageError extends Error {}

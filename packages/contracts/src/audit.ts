@@ -14,6 +14,10 @@ export const testChangeKindSchema = z.enum([
   "retry-added", "page-edited",
   // Added on 7 December 2026 from a newcomer review, after the table was fixed (docs/audit.md).
   "negation-added",
+  // Added on 29 December 2026 from a hand-check of real pull requests, after the table was fixed (docs/audit.md).
+  "assertion-retargeted", "navigation-changed",
+  // Added on 29 December 2026 with the reading of Vitest and Jest tests, after the table was fixed (docs/audit.md).
+  "mock-added",
 ]);
 export type TestChangeKind = z.infer<typeof testChangeKindSchema>;
 
@@ -24,6 +28,7 @@ const WEAKENS = new Set<TestChangeKind>([
   "skip-added", "fixme-added", "conditional-skip-added", "fail-added", "only-added", "test-removed",
   "assertion-removed", "assertion-made-conditional", "first-added", "action-removed", "target-message-key",
   "network-stubbed", "expected-loosened", "init-script-added", "retry-added", "page-edited", "negation-added",
+  "assertion-retargeted", "navigation-changed", "mock-added",
 ]);
 const CHANGES = new Set<TestChangeKind>(["expected-changed", "negation-changed", "assertion-soft", "target-changed", "timeout-raised", "action-added", "body-changed"]);
 
@@ -108,6 +113,11 @@ export const auditedFileSchema = z.strictObject({
   path: shortText,
   previousPath: shortText.optional(),
   status: z.enum(["added", "modified", "deleted", "renamed"]),
+  /**
+   * Set for a Vitest or Jest test file read with `audit --unit`: compared from source like a Playwright test, never
+   * rerun. Optional: absent for Playwright tests and in reports from before December 2026.
+   */
+  runner: z.enum(["vitest", "jest"]).optional(),
   /** Set when the file, at base or head, could not be read or was past a listing limit; then tests lists only what was read. */
   unreadable: shortText.optional(),
   /** Tests whose titles are not literals, by line, at base or head. */
@@ -132,7 +142,8 @@ export const auditReportSchema = z.strictObject({
   fileDigests: z.record(shortText, z.string().regex(/^(?:[0-9a-f]{12}|deleted)$/)).optional(),
   /**
    * Changed files named as tests that import another test runner (vitest, Jest, mocha, node:test and the like) and no
-   * Playwright module on every side that exists: base and head. Listed, never read, and never counted by a gate.
+   * Playwright module on every side that exists: base and head. Listed, never read, and never counted by a gate. With
+   * `audit --unit`, Vitest and Jest files are read instead and not listed here.
    * Optional: reports from before this field have none.
    */
   otherRunner: z.array(shortText).max(5000).optional(),

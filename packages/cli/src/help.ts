@@ -11,7 +11,7 @@ export const usage = `Usage:
   agentpath explain [<playwright-output-dir>] [--json]
   agentpath audit --base <commit> [--head <commit>] [<path>...] [--json] [--summary <file>] [--fail-on-weakening]
                   [--rerun [--config <file>] [--project <name>] [--rerun-timeout <seconds>]
-                  [--fail-on-change-needed [--strict]]] [--accept <file:title>...]
+                  [--fail-on-change-needed [--strict]]] [--accept <file:title>...] [--unit]
   agentpath ledger [--head <commit>] [--days <n>] [<path>...] [--json] [--summary <file>]
   agentpath watch <task.json>... --every <interval> [--rounds <n>] [--state <file>]
                   [--runs-dir <directory>] [--json] [--capture-text]
@@ -62,6 +62,8 @@ assertion, a removed step, a removed test, .first(), a network stub, an injected
 exact value loosened to a pattern, an assertion retried until it passes. Helpers the tests import
 (page objects, fixtures, functions), beside them or elsewhere, are read the same way, and other
 files the tests read are listed.
+With --unit it also reads Vitest and Jest test files the same way, from source only: they are
+never rerun, and mocks added to them count as weakening.
 Without --rerun it reads test source from git only and runs nothing.
 Files it cannot read are listed, never guessed.
 With --fail-on-weakening it exits 1 when a test was weakened and 3 when anything was not read.

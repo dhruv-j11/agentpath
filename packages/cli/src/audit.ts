@@ -7,7 +7,9 @@ import { aliasReferences, matchProductValues, parseUnifiedDiff, compareParameter
 import { rerunAudit, RerunUsageError } from "./audit-rerun.js";
 import { auditSummary, writeSummary } from "./change-summaries.js";
 import { git, objectIds, readBlobs } from "./git.js";
-import { CONFIG_FILE, GitUsageError, isTestFile, JSX_TEST_FILE, mayBeTestFile, readSide, readSupportSide, resolveCommit, testMatchScopes, usesOtherRunnerSource } from "./test-source.js";
+import { CONFIG_FILE, GitUsageError, isTestFile, JSX_TEST_FILE, mayBeTestFile, readSide, readSupportSide, resolveCommit, testMatchScopes, unitRunner, usesOtherRunnerSource } from "./test-source.js";
+/** A Vitest or Jest snapshot file, beside the tests in __snapshots__. */
+const UNIT_SNAPSHOT = /(?:^|\/)__snapshots__\/[^/]+\.snap$/;
 
 const MAX_TEST_FILES = 2000;
 // The schema's limits (packages/contracts/src/audit.ts). Anything past them is counted as not read, never dropped silently.
@@ -194,7 +196,7 @@ async function testDependencies(root: string, trees: ReadonlyArray<readonly [str
   return reached;
 }
 
-export async function auditRepository(cwd: string, options: { base: string; head?: string; paths?: string[] }): Promise<AuditReport> {
+export async function auditRepository(cwd: string, options: { base: string; head?: string; paths?: string[]; unit?: boolean }): Promise<AuditReport> {
   let root: string;
   try {
     root = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
@@ -243,14 +245,20 @@ export async function auditRepository(cwd: string, options: { base: string; head
   const source = (commit: string, path: string) => git(root, ["cat-file", "blob", `${commit}:${path}`]).then((text) => text, () => undefined);
   const otherRunner: string[] = [];
   const testChanges: typeof named = [];
+  // With --unit (from the operator's command line only), a Vitest or Jest test file on every side that exists is read
+  // like a Playwright test, statically: it is never rerun, and its imports are not followed as test dependencies.
+  const unitFiles = new Map<string, "vitest" | "jest">();
   for (const change of named) {
     const basePath = change.status === "added" ? renames.get(change.path) : change.path;
     const sides = [
       ...(basePath !== undefined ? [await source(base, basePath)] : []),
       ...(change.status === "deleted" ? [] : [await source(head, change.path)]),
     ];
-    if (sides.length && sides.every((text) => text !== undefined && usesOtherRunnerSource(text))) otherRunner.push(plainText(change.path));
-    else testChanges.push(change);
+    if (sides.length && sides.every((text) => text !== undefined && usesOtherRunnerSource(text))) {
+      const runners = sides.map((text) => unitRunner(text!));
+      if (options.unit && runners.every((runner) => runner !== undefined)) { unitFiles.set(change.path, runners.at(-1)!); testChanges.push(change); }
+      else otherRunner.push(plainText(change.path));
+    } else testChanges.push(change);
   }
   otherRunner.sort();
   // With paths given, changed test files outside them are listed (other runners' left out), so a path that leaves out
@@ -267,7 +275,8 @@ export async function auditRepository(cwd: string, options: { base: string; head
     }
     outsidePaths.sort();
   }
-  const exempt = new Set(otherRunner);
+  // A unit test's folder is product code, so unit test files do not make the files beside them near the tests.
+  const exempt = new Set([...otherRunner, ...[...unitFiles.keys()].map(plainText)]);
   const testRoots = new Set(changes.filter((change) => (isTest(change.path) && !exempt.has(plainText(change.path))) || JSX_TEST_FILE.test(change.path)).map((change) => posix.dirname(change.path)));
   const underRoot = (path: string, dirs: Iterable<string>) => [...dirs].some((dir) => path.startsWith(dir === "." ? "" : `${dir}/`));
   // A directory that holds a Playwright test at either commit, under a configuration's test directory, is near the
@@ -306,6 +315,8 @@ export async function auditRepository(cwd: string, options: { base: string; head
   // screenshot baseline in a -snapshots folder.
   for (const change of changes) {
     if (isTest(change.path) || mayBeTestFile(change.path, scopes)) continue;
+    // A snapshot file holds the expected values of a unit test's toMatchSnapshot.
+    if (unitFiles.size && UNIT_SNAPSHOT.test(change.path)) { notExamined.push(plainText(change.path)); continue; }
     if (JSX_TEST_FILE.test(change.path) || CONFIG_FILE.test(change.path) || (!NOT_A_DEPENDENCY.test(change.path) && await nearTests(change.path))) notExamined.push(plainText(change.path));
   }
   // Files the tests reach by a relative path literal, at either commit: their imports, followed through code files,
@@ -397,10 +408,12 @@ export async function auditRepository(cwd: string, options: { base: string; head
     // Only in a file that looks like a Playwright test: a unit test's mocks and fixtures are not what a browser checks.
     if (readBefore && readAfter && readBefore.outside !== readAfter.outside && !notExamined.includes(plainText(change.path))) {
       const texts = [...(await readBlobs(root, [`${base}:${basePath}`, `${head}:${change.path}`], MAX_SOURCE_BYTES)).values()];
-      if (texts.some((text) => text !== undefined && (PLAYWRIGHT_IMPORT.test(text) || PLAYWRIGHT_FIXTURES.test(text)))) outsideChanged.push(plainText(change.path));
+      // A unit test read with --unit counts too: a module mock or a fixture at the top of the file changes every test.
+      if (unitFiles.has(change.path) || texts.some((text) => text !== undefined && (PLAYWRIGHT_IMPORT.test(text) || PLAYWRIGHT_FIXTURES.test(text)))) outsideChanged.push(plainText(change.path));
     }
     files.push({
       path: plainText(change.path), ...(previousPath ? { previousPath: plainText(previousPath) } : {}), status,
+      ...(unitFiles.has(change.path) ? { runner: unitFiles.get(change.path)! } : {}),
       ...(reasons.length ? { unreadable: plainText(reasons.join(" ")).slice(0, 2000) } : {}),
       unreadableTests: unreadableTests.slice(0, MAX_TESTS), tests: tests.slice(0, MAX_TESTS),
     });
@@ -559,7 +572,7 @@ export function formatAudit(report: AuditReport): string[] {
     lines.push(`${heading} (${group.length})`);
     for (const { file, test } of group) {
       const line = test.headLine ?? test.baseLine;
-      lines.push(`  ${file.path}${line ? `:${line}` : ""}  ${test.title.map((part) => JSON.stringify(part)).join(" > ")}`);
+      lines.push(`  ${file.path}${line ? `:${line}` : ""}  ${test.title.map((part) => JSON.stringify(part)).join(" > ")}${file.runner ? ` (${file.runner === "vitest" ? "Vitest" : "Jest"}, read from source only)` : ""}`);
       for (const finding of [...test.findings].sort((a, b) => EFFECT_ORDER[a.effect] - EFFECT_ORDER[b.effect])) {
         lines.push(`    ${finding.effect === "weakens" ? "weakens" : finding.effect === "changes" ? "changes" : "adds"} · ${finding.kind}: ${finding.detail}`);
       }
@@ -861,6 +874,27 @@ function weakeningRule(report: AuditReport, options: GateOptions): GateVerdict {
     : { code: 0, reason: `Passes: no test was weakened${taken.length ? " that a reviewer has not accepted" : ""}.${acceptedNote(taken)}` };
 }
 
+/**
+ * Test files with edits that are not in the commit read. audit compares commits, so a clean result says nothing about
+ * them. Only their names are read, with the same optional-lock-free git as everything else.
+ */
+async function uncommittedTests(cwd: string, paths: readonly string[]): Promise<string[]> {
+  const root = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
+  const fields = (await git(root, ["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", ...paths.map((path) => posix.normalize(posix.join(posix.relative(root, cwd) || ".", path))).map((path) => path === "." ? ":(top)" : `:(top,literal)${path}`)])).split("\0");
+  return fields.map((field) => field.slice(3)).filter((path) => path && isTestFile(path, [])).map(plainText).sort();
+}
+
+/** What to run next when the report alone cannot answer: nothing was compared, or a weakening was listed but not rerun. */
+export function nextSteps(report: AuditReport): string[] {
+  if (report.base === report.head) {
+    return ["--head is already part of --base, so there was nothing to compare. Run this on a branch that changes tests, or read a merged pull request with --base <merge-commit>^1 --head <merge-commit>. agentpath ledger lists the tests left turned off, on any branch."];
+  }
+  if (report.totals.weakened && !report.rerun) {
+    return ["Next: add --rerun, where this project's Playwright tests already run, to see whether the old tests fail on this build. That runs the project's own code."];
+  }
+  return [];
+}
+
 /** Exit codes, as in docs/audit.md: 0 report printed; with --fail-on-weakening, 1 on a weakened test and 3 when anything was not read. */
 export async function auditCommand(args: string[]): Promise<number> {
   let parsed;
@@ -869,14 +903,14 @@ export async function auditCommand(args: string[]): Promise<number> {
       base: { type: "string" }, head: { type: "string" }, json: { type: "boolean" }, "fail-on-weakening": { type: "boolean" },
       rerun: { type: "boolean" }, config: { type: "string" }, project: { type: "string" }, "rerun-timeout": { type: "string" },
       "fail-on-change-needed": { type: "boolean" }, summary: { type: "string" },
-      strict: { type: "boolean" }, accept: { type: "string", multiple: true }, "accept-listed": { type: "boolean" },
+      strict: { type: "boolean" }, accept: { type: "string", multiple: true }, "accept-listed": { type: "boolean" }, unit: { type: "boolean" },
     } });
   } catch (error) {
     console.error(String((error as Error).message));
     return 2;
   }
   const { values, positionals } = parsed;
-  if (!values.base) { console.error("audit needs --base <commit>, such as --base origin/main."); return 2; }
+  if (!values.base) { console.error("audit needs --base <commit>, the branch or commit to compare with, such as --base origin/main."); return 2; }
   if (values["fail-on-change-needed"] && values["fail-on-weakening"]) { console.error("Use --fail-on-weakening or --fail-on-change-needed, not both."); return 2; }
   if (!values.rerun && (values["fail-on-change-needed"] || values.config || values.project || values["rerun-timeout"])) {
     console.error("--fail-on-change-needed, --config, --project and --rerun-timeout need --rerun, which runs the project's own tests.");
@@ -894,7 +928,7 @@ export async function auditCommand(args: string[]): Promise<number> {
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 10 || timeoutSeconds > 7200) { console.error("--rerun-timeout is a whole number of seconds from 10 to 7200."); return 2; }
   let report: AuditReport;
   try {
-    report = await auditRepository(process.cwd(), { base: values.base, ...(values.head ? { head: values.head } : {}), paths: positionals });
+    report = await auditRepository(process.cwd(), { base: values.base, ...(values.head ? { head: values.head } : {}), paths: positionals, ...(values.unit ? { unit: true } : {}) });
   } catch (error) {
     if (error instanceof GitUsageError) { console.error(error.message); return 2; }
     throw error;
@@ -906,6 +940,10 @@ export async function auditCommand(args: string[]): Promise<number> {
       if (error instanceof RerunUsageError) { console.error(error.message); return 2; }
       throw error;
     }
+  }
+  if (!values.head) {
+    const uncommitted = await uncommittedTests(process.cwd(), positionals);
+    if (uncommitted.length) console.error(`Note: uncommitted edits in ${uncommitted.length} test file${uncommitted.length === 1 ? "" : "s"} (${uncommitted.slice(0, 3).join(", ")}${uncommitted.length > 3 ? ", …" : ""}) are not in this comparison. audit compares commits; commit them and run it again.`);
   }
   const gate = { strict: values.strict === true, accepted };
   // --accept-listed: a reviewer approved this exact commit after reading what the gate lists, so every name listed now
@@ -940,7 +978,7 @@ export async function auditCommand(args: string[]): Promise<number> {
   const own = ownAcceptNames(report, gate);
   const failingListed = listed.filter((name) => own.includes(name));
   if (failingListed.length) acceptLine.push(`Of these, ${failingListed.length === 1 ? "this one weakens" : `these ${failingListed.length} weaken`} a test or hide${failingListed.length === 1 ? "s" : ""} a failure on this build, so --accept-listed does not accept ${failingListed.length === 1 ? "it" : "them"}: ${failingListed.map((name) => JSON.stringify(name)).join(", ")}.`);
-  if (!values.json) console.log([...formatAudit(report), ...(verdict ? ["", `Gate (exit ${verdict.code}): ${verdict.reason}`, ...acceptLine] : [])].join("\n"));
+  if (!values.json) console.log([...formatAudit(report), ...nextSteps(report).flatMap((line) => ["", line]), ...(verdict ? ["", `Gate (exit ${verdict.code}): ${verdict.reason}`, ...acceptLine] : [])].join("\n"));
   // With --json, stdout stays one report object; the gate's reason goes to stderr.
   if (values.json && verdict) console.error(`Gate (exit ${verdict.code}): ${verdict.reason}`);
   if (values.summary) await writeSummary(values.summary, auditSummary(report, verdict, listed, failingListed));
