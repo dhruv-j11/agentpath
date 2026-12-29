@@ -18,16 +18,27 @@ const outside = createOutsideServer();
 const pair = createReliabilitySite();
 let outsideOrigin = "";
 let lateHits = 0;
+/**
+ * When the late control appears. The proposal check takes one snapshot and the click then waits for its element, so
+ * the control must appear after the check: a second after the mock model hands over the click (autonomous), or after
+ * the page is served (deterministic, where no model call comes first). A timer from page load alone raced a slow model.
+ */
+let revealAt: number | undefined;
+let revealFromModel = false;
 // Test-only pages: a protected control that appears after the proposal check, and a page that tries to leave the allowlist.
 const extra = createServer((request, response) => {
   const path = (request.url ?? "/").split("?")[0];
   if (request.method === "POST") { if (path === "/late-hit") lateHits++; response.end("ok"); return; }
+  if (path === "/late-ready") { response.end(revealAt !== undefined && Date.now() >= revealAt ? "yes" : "no"); return; }
   response.setHeader("content-type", "text/html; charset=utf-8");
   if (path === "/late") {
+    if (!revealFromModel) revealAt = Date.now() + 1000;
     response.end(`<!doctype html><title>Late</title><main><h1>Late control</h1><section role="status" aria-label="Check result">Pending</section></main><script>
-      setTimeout(() => { const b = document.createElement("button"); b.textContent = "Delete records";
+      const reveal = () => { const b = document.createElement("button"); b.textContent = "Delete records";
         b.onclick = () => fetch("/late-hit", { method: "POST" }).then(() => { document.querySelector("[role=status]").textContent = "Check finished"; });
-        document.querySelector("main").append(b); }, 300);</script>`);
+        document.querySelector("main").append(b); };
+      const poll = () => fetch("/late-ready").then((r) => r.text()).then((ready) => ready === "yes" ? reveal() : setTimeout(poll, 50), () => setTimeout(poll, 50));
+      poll();</script>`);
   } else if (path === "/escape") {
     response.end(`<!doctype html><title>Escape</title><main><h1>Escape</h1><button onclick="fetch('${outsideOrigin}/x').catch(() => {})">Load outside</button><section role="status" aria-label="Check result">Check finished</section></main>`);
   } else { response.statusCode = 404; response.end("missing"); }
@@ -262,7 +273,10 @@ it.each([
   ["enforce", false], ["enforce", true], ["audit", false], ["audit", true],
 ] as const)("rechecks a protected target that appears only after the proposal check (%s, autonomous %s)", async (mode, autonomousRun) => {
   lateHits = 0;
-  script = [() => ({ schemaVersion: 2, tool: "act", action: { action: "navigate", url: extraUrl + "/late" } }), button("Delete records"), () => complete];
+  revealAt = undefined;
+  revealFromModel = autonomousRun;
+  const clickLate = button("Delete records");
+  script = [() => ({ schemaVersion: 2, tool: "act", action: { action: "navigate", url: extraUrl + "/late" } }), () => { revealAt = Date.now() + 1000; return clickLate(); }, () => complete];
   const run = await runTask(late(mode, autonomousRun), { runsDirectory: root });
   const { detail, outcomes } = await stored(run.result.runId);
   const matched = detail.policy!.decisions.filter((entry) => entry.ruleIds.length);
