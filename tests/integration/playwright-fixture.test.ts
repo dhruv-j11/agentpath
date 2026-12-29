@@ -143,7 +143,9 @@ test("closed inside the test", async ({ browser }) => {
 });
 test("no browser", async () => { expect(1).toBe(2); });
 test("soft assertion, then the test closes its page", async ({ browser }) => {
-  test.setTimeout(4000);
+  // A reading in the body needs 1.5 s left after the 2 s reserve. A 4 s timeout left half a second to open the page
+  // and fail the soft assertion, which a busy runner overran, so the fixture rightly skipped the reading.
+  test.setTimeout(10_000);
   const page = await browser.newPage();
   await page.goto("/repos");
   await expect.soft(page.getByRole("button", { name: "Strr" })).toBeVisible({ timeout: 300 });
